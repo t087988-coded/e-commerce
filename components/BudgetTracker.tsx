@@ -2,16 +2,14 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
-  CURRENCIES,
   clearAllData,
   deleteExpense,
   getCategory,
-  isFirstVisit,
+  shouldLoadSampleData,
   loadSampleData,
-  makeMoneyFormatter,
+  formatMoney as format,
   parseDateKey,
   restoreExpense,
-  setCurrency,
   setMonthlyBudget,
   shiftMonth,
   toMonthKey,
@@ -63,8 +61,6 @@ function Tracker() {
   const [query, setQuery] = useState("");
   const [deleted, setDeleted] = useState<Expense | null>(null);
 
-  const format = useMemo(() => makeMoneyFormatter(data.currency), [data.currency]);
-
   const monthExpenses = useMemo(
     () => data.expenses.filter((e) => e.date.startsWith(month)),
     [data.expenses, month],
@@ -103,9 +99,9 @@ function Tracker() {
     month === currentMonth ? new Date().getDate() : month < currentMonth ? daysInMonth : 0;
   const dailyAvg = daysCounted > 0 ? total / daysCounted : 0;
 
-  // First visit: start with sample data so there is something to explore.
+  // First visit (or outdated USD sample data): load sample data so there is something to explore.
   useEffect(() => {
-    if (isFirstVisit()) loadSampleData();
+    if (shouldLoadSampleData()) loadSampleData();
   }, []);
 
   // Undo window for deletes.
@@ -128,7 +124,7 @@ function Tracker() {
   function handleLoadSample() {
     if (
       data.expenses.length === 0 ||
-      window.confirm("Replace your expenses with sample data for the last 3 months? This cannot be undone.")
+      window.confirm("Replace your expenses and budget with sample data for the last 3 months? This cannot be undone.")
     ) {
       loadSampleData();
       setDeleted(null);
@@ -156,21 +152,9 @@ function Tracker() {
           <h1 className="text-3xl font-bold tracking-tight text-zinc-900">Budget Tracker</h1>
           <p className="mt-1 text-zinc-500">Where your money goes: what you spent, how much, on what.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <label htmlFor="currency" className="text-sm text-zinc-500">
-            Currency
-          </label>
-          <select
-            id="currency"
-            value={data.currency}
-            onChange={(e) => setCurrency(e.target.value)}
-            className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900"
-          >
-            {CURRENCIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </select>
-        </div>
+        <span className="self-start rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-600 sm:self-auto">
+          Amounts in Kuwaiti dinar (KWD)
+        </span>
       </header>
 
       {/* Month navigation */}
@@ -247,7 +231,7 @@ function Tracker() {
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
         <div className="space-y-6">
           <Panel title="Add an expense">
-            <ExpenseForm currency={data.currency} onAdded={handleAdded} />
+            <ExpenseForm onAdded={handleAdded} />
           </Panel>
           <Panel title="Where it went">
             <CategoryBreakdown
@@ -368,7 +352,7 @@ function BudgetCard({
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="e.g. 1500"
+          placeholder="e.g. 750"
           className="mt-2 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-lg tabular-nums text-zinc-900 outline-none focus:border-emerald-500"
         />
         <div className="mt-2 flex gap-3 text-xs">

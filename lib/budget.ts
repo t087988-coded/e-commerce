@@ -26,7 +26,8 @@ export function getCategory(id: string): Category {
   return CATEGORY_BY_ID.get(id) ?? CATEGORIES[CATEGORIES.length - 1];
 }
 
-export const CURRENCIES = ["USD", "EUR", "GBP", "KWD", "SAR", "AED", "QAR", "BHD", "OMR", "EGP"] as const;
+/** All amounts are in Kuwaiti dinar. */
+export const CURRENCY = "KWD";
 
 export type Expense = {
   id: string;
@@ -42,7 +43,6 @@ export type BudgetData = {
   expenses: Expense[];
   /** Monthly spending limit; null when not set */
   monthlyBudget: number | null;
-  currency: string;
 };
 
 /* ---------- Date helpers (local time, no timezone drift) ---------- */
@@ -71,7 +71,7 @@ export function parseDateKey(key: string): Date {
 
 const STORAGE_KEY = "budget-tracker:v1";
 
-const EMPTY: BudgetData = { expenses: [], monthlyBudget: null, currency: "USD" };
+const EMPTY: BudgetData = { expenses: [], monthlyBudget: null };
 
 let cachedRaw: string | null | undefined;
 let cachedData: BudgetData = EMPTY;
@@ -105,7 +105,6 @@ function parse(raw: string | null): BudgetData {
         : [],
       monthlyBudget:
         typeof obj.monthlyBudget === "number" && obj.monthlyBudget > 0 ? obj.monthlyBudget : null,
-      currency: typeof obj.currency === "string" ? obj.currency : EMPTY.currency,
     };
   } catch {
     return EMPTY;
@@ -187,40 +186,41 @@ export function setMonthlyBudget(amount: number | null) {
   update((d) => ({ ...d, monthlyBudget: amount && amount > 0 ? amount : null }));
 }
 
-export function setCurrency(currency: string) {
-  update((d) => ({ ...d, currency }));
-}
-
 export function clearAllData() {
   update(() => EMPTY);
 }
 
-/** True when this browser has never saved any Budget Tracker data. */
-export function isFirstVisit(): boolean {
+/**
+ * True when sample data should be loaded: on the first visit, or when the browser
+ * still holds untouched sample data from before the app switched to KWD (that data
+ * was saved with a `currency` field and USD-sized amounts).
+ */
+export function shouldLoadSampleData(): boolean {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) === null;
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return true;
+    const obj = JSON.parse(raw) as { currency?: unknown; expenses?: { id?: unknown }[] };
+    return (
+      obj.currency !== undefined &&
+      obj.currency !== CURRENCY &&
+      Array.isArray(obj.expenses) &&
+      obj.expenses.every((e) => typeof e.id === "string" && e.id.startsWith("sample-"))
+    );
   } catch {
     return false;
   }
 }
 
-/** Replace the expenses with sample data for this month and the two before it. */
+/** Replace expenses and budget with sample data for this month and the two before it. */
 export function loadSampleData() {
-  update((d) => ({
-    ...d,
-    expenses: generateSampleExpenses(),
-    monthlyBudget: d.monthlyBudget ?? 2500,
-  }));
+  update(() => ({ expenses: generateSampleExpenses(), monthlyBudget: 750 }));
 }
 
 /* ---------- Formatting ---------- */
 
-export function makeMoneyFormatter(currency: string) {
-  try {
-    const f = new Intl.NumberFormat(undefined, { style: "currency", currency });
-    return (n: number) => f.format(n);
-  } catch {
-    const f = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-    return (n: number) => `${f.format(n)} ${currency}`;
-  }
+const moneyFormatter = new Intl.NumberFormat("en-US", { style: "currency", currency: CURRENCY });
+
+/** Formats an amount in KWD, e.g. "KWD 12.500". */
+export function formatMoney(n: number): string {
+  return moneyFormatter.format(n);
 }

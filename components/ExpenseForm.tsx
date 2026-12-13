@@ -1,14 +1,13 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { addExpense, CATEGORIES, toDateKey, type CategoryId } from "@/lib/budget";
+import { addExpense, CATEGORIES, CURRENCY, toDateKey, type CategoryId } from "@/lib/budget";
 
 type Props = {
-  currency: string;
   onAdded: (date: string) => void;
 };
 
-export default function ExpenseForm({ currency, onAdded }: Props) {
+export default function ExpenseForm({ onAdded }: Props) {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState<CategoryId>("food");
@@ -57,7 +56,7 @@ export default function ExpenseForm({ currency, onAdded }: Props) {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label htmlFor="amount" className="mb-1 block text-xs font-medium text-zinc-600">
-            How much ({currency})
+            How much ({CURRENCY})
           </label>
           <input
             id="amount"
@@ -66,7 +65,7 @@ export default function ExpenseForm({ currency, onAdded }: Props) {
             inputMode="decimal"
             min="0"
             step="any"
-            placeholder="0.00"
+            placeholder="0.000"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
           />
