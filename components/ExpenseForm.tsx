@@ -21,6 +21,7 @@ export default function ExpenseForm({ currency, onAdded }: Props) {
     if (!description.trim()) return setError("What did you spend on?");
     if (!Number.isFinite(value) || value <= 0) return setError("Enter an amount above zero.");
     if (!date) return setError("Pick a date.");
+    if (date > toDateKey(new Date())) return setError("The date can't be in the future.");
 
     addExpense({
       description: description.trim(),
@@ -79,6 +80,7 @@ export default function ExpenseForm({ currency, onAdded }: Props) {
             className={inputClass}
             type="date"
             value={date}
+            max={toDateKey(new Date())}
             onChange={(e) => setDate(e.target.value)}
           />
         </div>

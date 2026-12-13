@@ -6,6 +6,8 @@ import {
   clearAllData,
   deleteExpense,
   getCategory,
+  isFirstVisit,
+  loadSampleData,
   makeMoneyFormatter,
   parseDateKey,
   restoreExpense,
@@ -51,6 +53,7 @@ function LoadingShell() {
 }
 
 const monthFormatter = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+const shortMonthFormatter = new Intl.DateTimeFormat(undefined, { month: "long" });
 
 function Tracker() {
   const data = useBudgetData();
@@ -100,6 +103,11 @@ function Tracker() {
     month === currentMonth ? new Date().getDate() : month < currentMonth ? daysInMonth : 0;
   const dailyAvg = daysCounted > 0 ? total / daysCounted : 0;
 
+  // First visit: start with sample data so there is something to explore.
+  useEffect(() => {
+    if (isFirstVisit()) loadSampleData();
+  }, []);
+
   // Undo window for deletes.
   useEffect(() => {
     if (!deleted) return;
@@ -115,6 +123,17 @@ function Tracker() {
   function handleAdded(date: string) {
     const addedMonth = date.slice(0, 7);
     if (addedMonth !== month) setMonth(addedMonth);
+  }
+
+  function handleLoadSample() {
+    if (
+      data.expenses.length === 0 ||
+      window.confirm("Replace your expenses with sample data for the last 3 months? This cannot be undone.")
+    ) {
+      loadSampleData();
+      setDeleted(null);
+      setMonth(currentMonth);
+    }
   }
 
   function handleReset() {
@@ -170,30 +189,39 @@ function Tracker() {
         <button
           type="button"
           onClick={() => setMonth(shiftMonth(month, 1))}
-          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
+          disabled={month >= currentMonth}
+          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white"
           aria-label="Next month"
         >
           →
         </button>
-        {month !== currentMonth && (
+        {month === currentMonth ? (
+          <span className="ml-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+            This month
+          </span>
+        ) : (
           <button
             type="button"
             onClick={() => setMonth(currentMonth)}
-            className="ml-1 text-sm font-medium text-emerald-700 hover:underline"
+            className="ml-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
           >
-            This month
+            ← Back to {shortMonthFormatter.format(parseDateKey(currentMonth))}
           </button>
         )}
       </nav>
 
       {/* Summary */}
       <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Spent this month" value={format(total)}>
+        <StatCard
+          label={month === currentMonth ? "Spent this month" : `Spent in ${shortMonthFormatter.format(parseDateKey(month))}`}
+          value={format(total)}
+        >
           {change === null ? (
-            <span className="text-zinc-400">No data for last month</span>
+            <span className="text-zinc-400">No data for {shortMonthFormatter.format(parseDateKey(prevMonth))}</span>
           ) : (
             <span className={change > 0 ? "text-red-600" : "text-emerald-600"}>
-              {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs last month
+              {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs{" "}
+              {shortMonthFormatter.format(parseDateKey(prevMonth))}
             </span>
           )}
         </StatCard>
@@ -248,11 +276,16 @@ function Tracker() {
 
       <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
         <p>Your data stays in this browser (localStorage). Nothing is sent to a server.</p>
-        {data.expenses.length > 0 && (
-          <button type="button" onClick={handleReset} className="text-red-500 hover:underline">
-            Reset all data
+        <div className="flex gap-4">
+          <button type="button" onClick={handleLoadSample} className="text-zinc-500 hover:text-zinc-800 hover:underline">
+            Load sample data
           </button>
-        )}
+          {data.expenses.length > 0 && (
+            <button type="button" onClick={handleReset} className="text-red-500 hover:underline">
+              Reset all data
+            </button>
+          )}
+        </div>
       </footer>
 
       {/* Undo toast */}

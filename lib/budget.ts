@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { generateSampleExpenses } from "./sampleData";
 
 /* ---------- Types & constants ---------- */
 
@@ -192,6 +193,24 @@ export function setCurrency(currency: string) {
 
 export function clearAllData() {
   update(() => EMPTY);
+}
+
+/** True when this browser has never saved any Budget Tracker data. */
+export function isFirstVisit(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** Replace the expenses with sample data for this month and the two before it. */
+export function loadSampleData() {
+  update((d) => ({
+    ...d,
+    expenses: generateSampleExpenses(),
+    monthlyBudget: d.monthlyBudget ?? 2500,
+  }));
 }
 
 /* ---------- Formatting ---------- */
