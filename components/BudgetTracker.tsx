@@ -1,0 +1,405 @@
+"use client";
+
+import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  CURRENCIES,
+  clearAllData,
+  deleteExpense,
+  getCategory,
+  makeMoneyFormatter,
+  parseDateKey,
+  restoreExpense,
+  setCurrency,
+  setMonthlyBudget,
+  shiftMonth,
+  toMonthKey,
+  useBudgetData,
+  type CategoryId,
+  type Expense,
+} from "@/lib/budget";
+import ExpenseForm from "./ExpenseForm";
+import CategoryBreakdown, { type CategoryTotal } from "./CategoryBreakdown";
+import ExpenseList from "./ExpenseList";
+
+const noopSubscribe = () => () => {};
+
+/** True only in the browser, so dates and localStorage never mismatch the server HTML. */
+function useIsClient() {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false,
+  );
+}
+
+export default function BudgetTracker() {
+  const isClient = useIsClient();
+  return isClient ? <Tracker /> : <LoadingShell />;
+}
+
+function LoadingShell() {
+  return (
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+      <div className="h-10 w-56 animate-pulse rounded-lg bg-zinc-200" />
+      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-28 animate-pulse rounded-2xl bg-zinc-200/70" />
+        ))}
+      </div>
+    </main>
+  );
+}
+
+const monthFormatter = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+
+function Tracker() {
+  const data = useBudgetData();
+  const currentMonth = toMonthKey(new Date());
+  const [month, setMonth] = useState(currentMonth);
+  const [filter, setFilter] = useState<CategoryId | "all">("all");
+  const [query, setQuery] = useState("");
+  const [deleted, setDeleted] = useState<Expense | null>(null);
+
+  const format = useMemo(() => makeMoneyFormatter(data.currency), [data.currency]);
+
+  const monthExpenses = useMemo(
+    () => data.expenses.filter((e) => e.date.startsWith(month)),
+    [data.expenses, month],
+  );
+  const prevMonth = shiftMonth(month, -1);
+  const prevTotal = useMemo(
+    () => data.expenses.filter((e) => e.date.startsWith(prevMonth)).reduce((s, e) => s + e.amount, 0),
+    [data.expenses, prevMonth],
+  );
+
+  const total = monthExpenses.reduce((s, e) => s + e.amount, 0);
+
+  const categoryTotals: CategoryTotal[] = useMemo(() => {
+    const map = new Map<string, CategoryTotal>();
+    for (const e of monthExpenses) {
+      const row = map.get(e.category) ?? { category: getCategory(e.category), total: 0, count: 0 };
+      row.total += e.amount;
+      row.count += 1;
+      map.set(e.category, row);
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total);
+  }, [monthExpenses]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return monthExpenses
+      .filter((e) => filter === "all" || e.category === filter)
+      .filter((e) => !q || e.description.toLowerCase().includes(q))
+      .sort((a, b) => (a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1));
+  }, [monthExpenses, filter, query]);
+
+  // Daily average: days elapsed for the current month, full month for past ones.
+  const [y, m] = month.split("-").map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const daysCounted =
+    month === currentMonth ? new Date().getDate() : month < currentMonth ? daysInMonth : 0;
+  const dailyAvg = daysCounted > 0 ? total / daysCounted : 0;
+
+  // Undo window for deletes.
+  useEffect(() => {
+    if (!deleted) return;
+    const t = setTimeout(() => setDeleted(null), 6000);
+    return () => clearTimeout(t);
+  }, [deleted]);
+
+  function handleDelete(e: Expense) {
+    deleteExpense(e.id);
+    setDeleted(e);
+  }
+
+  function handleAdded(date: string) {
+    const addedMonth = date.slice(0, 7);
+    if (addedMonth !== month) setMonth(addedMonth);
+  }
+
+  function handleReset() {
+    if (window.confirm("Delete all expenses and settings saved in this browser? This cannot be undone.")) {
+      clearAllData();
+      setDeleted(null);
+      setFilter("all");
+      setQuery("");
+    }
+  }
+
+  const change = prevTotal > 0 ? ((total - prevTotal) / prevTotal) * 100 : null;
+  const top = categoryTotals[0];
+
+  return (
+    <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
+      {/* Header */}
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-zinc-900">Budget Tracker</h1>
+          <p className="mt-1 text-zinc-500">Where your money goes: what you spent, how much, on what.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="currency" className="text-sm text-zinc-500">
+            Currency
+          </label>
+          <select
+            id="currency"
+            value={data.currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            className="rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm text-zinc-900"
+          >
+            {CURRENCIES.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+      </header>
+
+      {/* Month navigation */}
+      <nav className="mt-6 flex items-center gap-2" aria-label="Month">
+        <button
+          type="button"
+          onClick={() => setMonth(shiftMonth(month, -1))}
+          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
+          aria-label="Previous month"
+        >
+          ←
+        </button>
+        <h2 className="min-w-44 text-center text-lg font-semibold text-zinc-900">
+          {monthFormatter.format(parseDateKey(month))}
+        </h2>
+        <button
+          type="button"
+          onClick={() => setMonth(shiftMonth(month, 1))}
+          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
+          aria-label="Next month"
+        >
+          →
+        </button>
+        {month !== currentMonth && (
+          <button
+            type="button"
+            onClick={() => setMonth(currentMonth)}
+            className="ml-1 text-sm font-medium text-emerald-700 hover:underline"
+          >
+            This month
+          </button>
+        )}
+      </nav>
+
+      {/* Summary */}
+      <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label="Spent this month" value={format(total)}>
+          {change === null ? (
+            <span className="text-zinc-400">No data for last month</span>
+          ) : (
+            <span className={change > 0 ? "text-red-600" : "text-emerald-600"}>
+              {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs last month
+            </span>
+          )}
+        </StatCard>
+        <BudgetCard budget={data.monthlyBudget} spent={total} format={format} />
+        <StatCard label="Daily average" value={format(dailyAvg)}>
+          <span className="text-zinc-500">
+            {monthExpenses.length} {monthExpenses.length === 1 ? "expense" : "expenses"}
+          </span>
+        </StatCard>
+        <StatCard label="Top category" value={top ? top.category.name : "—"}>
+          {top ? (
+            <span className="flex items-center gap-1.5 text-zinc-500">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: top.category.color }} />
+              {format(top.total)} · {((top.total / total) * 100).toFixed(0)}% of spending
+            </span>
+          ) : (
+            <span className="text-zinc-400">Nothing yet</span>
+          )}
+        </StatCard>
+      </section>
+
+      {/* Main */}
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
+        <div className="space-y-6">
+          <Panel title="Add an expense">
+            <ExpenseForm currency={data.currency} onAdded={handleAdded} />
+          </Panel>
+          <Panel title="Where it went">
+            <CategoryBreakdown
+              totals={categoryTotals}
+              grandTotal={total}
+              format={format}
+              activeFilter={filter}
+              onSelect={setFilter}
+            />
+          </Panel>
+        </div>
+
+        <Panel title="Expenses">
+          <ExpenseList
+            expenses={visible}
+            hasAnyThisMonth={monthExpenses.length > 0}
+            format={format}
+            filter={filter}
+            onFilterChange={setFilter}
+            query={query}
+            onQueryChange={setQuery}
+            onDelete={handleDelete}
+          />
+        </Panel>
+      </div>
+
+      <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
+        <p>Your data stays in this browser (localStorage). Nothing is sent to a server.</p>
+        {data.expenses.length > 0 && (
+          <button type="button" onClick={handleReset} className="text-red-500 hover:underline">
+            Reset all data
+          </button>
+        )}
+      </footer>
+
+      {/* Undo toast */}
+      {deleted && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-white shadow-lg"
+        >
+          <span className="max-w-60 truncate">Deleted “{deleted.description}”</span>
+          <button
+            type="button"
+            onClick={() => {
+              restoreExpense(deleted);
+              setDeleted(null);
+            }}
+            className="font-semibold text-emerald-400 hover:text-emerald-300"
+          >
+            Undo
+          </button>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      <h3 className="mb-4 text-sm font-semibold text-zinc-900">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function StatCard({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{label}</p>
+      <p className="mt-2 truncate text-2xl font-bold tabular-nums text-zinc-900">{value}</p>
+      <div className="mt-2 text-xs">{children}</div>
+    </div>
+  );
+}
+
+function BudgetCard({
+  budget,
+  spent,
+  format,
+}: {
+  budget: number | null;
+  spent: number;
+  format: (n: number) => string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  function startEdit() {
+    setDraft(budget ? String(budget) : "");
+    setEditing(true);
+  }
+
+  function save(e: FormEvent) {
+    e.preventDefault();
+    const v = Number(draft);
+    setMonthlyBudget(Number.isFinite(v) && v > 0 ? v : null);
+    setEditing(false);
+  }
+
+  if (editing) {
+    return (
+      <form onSubmit={save} className="rounded-2xl border border-emerald-300 bg-white p-5 shadow-sm">
+        <label htmlFor="budget" className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+          Monthly budget
+        </label>
+        <input
+          id="budget"
+          type="number"
+          min="0"
+          step="any"
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="e.g. 1500"
+          className="mt-2 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-lg tabular-nums text-zinc-900 outline-none focus:border-emerald-500"
+        />
+        <div className="mt-2 flex gap-3 text-xs">
+          <button type="submit" className="font-semibold text-emerald-700 hover:underline">
+            Save
+          </button>
+          <button type="button" onClick={() => setEditing(false)} className="text-zinc-500 hover:underline">
+            Cancel
+          </button>
+          {budget !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                setMonthlyBudget(null);
+                setEditing(false);
+              }}
+              className="ml-auto text-red-500 hover:underline"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </form>
+    );
+  }
+
+  if (budget === null) {
+    return (
+      <button
+        type="button"
+        onClick={startEdit}
+        className="flex flex-col items-start rounded-2xl border border-dashed border-zinc-300 bg-white p-5 text-left transition hover:border-emerald-400 hover:bg-emerald-50/40"
+      >
+        <span className="text-xs font-medium uppercase tracking-wide text-zinc-500">Monthly budget</span>
+        <span className="mt-2 text-lg font-semibold text-emerald-700">+ Set a budget</span>
+        <span className="mt-2 text-xs text-zinc-400">Track how much you have left</span>
+      </button>
+    );
+  }
+
+  const remaining = budget - spent;
+  const pct = Math.min((spent / budget) * 100, 100);
+  const over = remaining < 0;
+  const barColor = over ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500";
+
+  return (
+    <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between">
+        <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+          {over ? "Over budget" : "Left to spend"}
+        </p>
+        <button type="button" onClick={startEdit} className="text-xs text-zinc-400 hover:text-zinc-700">
+          Edit
+        </button>
+      </div>
+      <p className={`mt-2 truncate text-2xl font-bold tabular-nums ${over ? "text-red-600" : "text-zinc-900"}`}>
+        {format(Math.abs(remaining))}
+      </p>
+      <div className="mt-2 h-1.5 w-full rounded-full bg-zinc-100">
+        <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-1.5 text-xs text-zinc-500">
+        {((spent / budget) * 100).toFixed(0)}% of {format(budget)}
+      </p>
+    </div>
+  );
+}
