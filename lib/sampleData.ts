@@ -49,9 +49,9 @@ const EXTRAS: Record<number, Template[]> = {
 };
 
 /** Expenses for this month (up to today) and the two months before it. */
-export function generateSampleExpenses(today = new Date()): Expense[] {
+export function generateSampleExpenses(today = new Date()): Omit<Expense, "id">[] {
   const todayKey = toDateKey(today);
-  const out: Expense[] = [];
+  const out: Omit<Expense, "id">[] = [];
 
   for (let monthsAgo = 2; monthsAgo >= 0; monthsAgo--) {
     const first = new Date(today.getFullYear(), today.getMonth() - monthsAgo, 1);
@@ -70,7 +70,6 @@ export function generateSampleExpenses(today = new Date()): Expense[] {
       const drift = fixed ? 1 : 1 + (((monthsAgo * 7 + i * 3) % 9) - 4) / 40;
 
       out.push({
-        id: `sample-${y}-${m + 1}-${i}`,
         description,
         category,
         amount: Math.round(base * drift * 20) / 20, // nearest 0.050 KWD

@@ -4,26 +4,28 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } fr
 import {
   clearAllData,
   deleteExpense,
+  dismissError,
   getCategory,
-  shouldLoadSampleData,
   loadSampleData,
   formatMoney as format,
   parseDateKey,
   restoreExpense,
   setMonthlyBudget,
   shiftMonth,
+  signOut,
   toMonthKey,
-  useBudgetData,
+  useAppState,
   type CategoryId,
   type Expense,
 } from "@/lib/budget";
 import ExpenseForm from "./ExpenseForm";
 import CategoryBreakdown, { type CategoryTotal } from "./CategoryBreakdown";
 import ExpenseList from "./ExpenseList";
+import AuthForm from "./AuthForm";
 
 const noopSubscribe = () => () => {};
 
-/** True only in the browser, so dates and localStorage never mismatch the server HTML. */
+/** True only in the browser, so dates and the auth session never mismatch the server HTML. */
 function useIsClient() {
   return useSyncExternalStore(
     noopSubscribe,
@@ -34,7 +36,16 @@ function useIsClient() {
 
 export default function BudgetTracker() {
   const isClient = useIsClient();
-  return isClient ? <Tracker /> : <LoadingShell />;
+  return isClient ? <Gate /> : <LoadingShell />;
+}
+
+/** Shows the sign-in screen, a loading skeleton, or the tracker, depending on auth state. */
+function Gate() {
+  const app = useAppState();
+  if (app.auth === "loading") return <LoadingShell />;
+  if (app.auth === "signedOut") return <AuthForm />;
+  if (app.data !== "ready" && app.expenses.length === 0) return <LoadingShell />;
+  return <Tracker />;
 }
 
 function LoadingShell() {
@@ -54,7 +65,7 @@ const monthFormatter = new Intl.DateTimeFormat(undefined, { month: "long", year:
 const shortMonthFormatter = new Intl.DateTimeFormat(undefined, { month: "long" });
 
 function Tracker() {
-  const data = useBudgetData();
+  const data = useAppState();
   const currentMonth = toMonthKey(new Date());
   const [month, setMonth] = useState(currentMonth);
   const [filter, setFilter] = useState<CategoryId | "all">("all");
@@ -99,11 +110,6 @@ function Tracker() {
     month === currentMonth ? new Date().getDate() : month < currentMonth ? daysInMonth : 0;
   const dailyAvg = daysCounted > 0 ? total / daysCounted : 0;
 
-  // First visit (or outdated USD sample data): load sample data so there is something to explore.
-  useEffect(() => {
-    if (shouldLoadSampleData()) loadSampleData();
-  }, []);
-
   // Undo window for deletes.
   useEffect(() => {
     if (!deleted) return;
@@ -133,7 +139,7 @@ function Tracker() {
   }
 
   function handleReset() {
-    if (window.confirm("Delete all expenses and settings saved in this browser? This cannot be undone.")) {
+    if (window.confirm("Delete all your expenses and your budget from your account? This cannot be undone.")) {
       clearAllData();
       setDeleted(null);
       setFilter("all");
@@ -152,10 +158,50 @@ function Tracker() {
           <h1 className="text-3xl font-bold tracking-tight text-zinc-900">Budget Tracker</h1>
           <p className="mt-1 text-zinc-500">Where your money goes: what you spent, how much, on what.</p>
         </div>
-        <span className="self-start rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-600 sm:self-auto">
-          Amounts in Kuwaiti dinar (KWD)
-        </span>
+        <div className="flex flex-col items-start gap-2 sm:items-end">
+          <div className="flex items-center gap-3 text-sm">
+            <span className="max-w-56 truncate text-zinc-600" title={data.email ?? undefined}>
+              {data.email}
+            </span>
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1 text-zinc-700 hover:bg-zinc-50"
+            >
+              Sign out
+            </button>
+          </div>
+          <span className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-600">
+            Amounts in Kuwaiti dinar (KWD)
+          </span>
+        </div>
       </header>
+
+      {data.error && (
+        <div
+          role="alert"
+          className="mt-6 flex items-start justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
+          <span>{data.error}</span>
+          <button type="button" onClick={dismissError} className="shrink-0 font-medium hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {data.expenses.length === 0 && (
+        <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 sm:flex-row sm:items-center">
+          <span>No expenses yet. Add your first one below, or explore with sample data for the last 3 months.</span>
+          <button
+            type="button"
+            onClick={handleLoadSample}
+            disabled={data.data === "loading"}
+            className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            {data.data === "loading" ? "Loading…" : "Load sample data"}
+          </button>
+        </div>
+      )}
 
       {/* Month navigation */}
       <nav className="mt-6 flex items-center gap-2" aria-label="Month">
@@ -259,7 +305,7 @@ function Tracker() {
       </div>
 
       <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
-        <p>Your data stays in this browser (localStorage). Nothing is sent to a server.</p>
+        <p>Your expenses are saved to your account in Supabase.</p>
         <div className="flex gap-4">
           <button type="button" onClick={handleLoadSample} className="text-zinc-500 hover:text-zinc-800 hover:underline">
             Load sample data

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { generateSampleExpenses } from "./sampleData";
+import { getSupabase } from "./supabase";
 
 /* ---------- Types & constants ---------- */
 
@@ -39,11 +41,6 @@ export type Expense = {
   createdAt: number;
 };
 
-export type BudgetData = {
-  expenses: Expense[];
-  /** Monthly spending limit; null when not set */
-  monthlyBudget: number | null;
-};
 
 /* ---------- Date helpers (local time, no timezone drift) ---------- */
 
@@ -67,153 +64,268 @@ export function parseDateKey(key: string): Date {
   return new Date(y, m - 1, d ?? 1);
 }
 
-/* ---------- localStorage-backed store ---------- */
+/* ---------- Supabase-backed store ---------- */
 
-const STORAGE_KEY = "budget-tracker:v1";
+export type AppState = {
+  /** "loading" until Supabase has told us whether someone is signed in. */
+  auth: "loading" | "signedOut" | "signedIn";
+  userId: string | null;
+  email: string | null;
+  /** Whether the signed-in user's data has been fetched. */
+  data: "idle" | "loading" | "ready";
+  expenses: Expense[];
+  /** Monthly spending limit; null when not set */
+  monthlyBudget: number | null;
+  /** Last error from Supabase, shown to the user until dismissed. */
+  error: string | null;
+};
 
-const EMPTY: BudgetData = { expenses: [], monthlyBudget: null };
+const SIGNED_OUT: AppState = {
+  auth: "signedOut",
+  userId: null,
+  email: null,
+  data: "idle",
+  expenses: [],
+  monthlyBudget: null,
+  error: null,
+};
 
-let cachedRaw: string | null | undefined;
-let cachedData: BudgetData = EMPTY;
+const SERVER_STATE: AppState = { ...SIGNED_OUT, auth: "loading" };
+
+let state: AppState = SERVER_STATE;
 const listeners = new Set<() => void>();
+let started = false;
 
-function isExpense(x: unknown): x is Expense {
-  if (!x || typeof x !== "object") return false;
-  const e = x as Record<string, unknown>;
-  return (
-    typeof e.id === "string" &&
-    typeof e.description === "string" &&
-    typeof e.amount === "number" &&
-    Number.isFinite(e.amount) &&
-    typeof e.category === "string" &&
-    typeof e.date === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(e.date)
-  );
+function setState(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
+  state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  listeners.forEach((l) => l());
 }
 
-function parse(raw: string | null): BudgetData {
-  if (!raw) return EMPTY;
-  try {
-    const obj = JSON.parse(raw) as Partial<BudgetData>;
-    return {
-      expenses: Array.isArray(obj.expenses)
-        ? obj.expenses.filter(isExpense).map((e) => ({
-            ...e,
-            category: getCategory(e.category).id,
-            createdAt: typeof e.createdAt === "number" ? e.createdAt : 0,
-          }))
-        : [],
-      monthlyBudget:
-        typeof obj.monthlyBudget === "number" && obj.monthlyBudget > 0 ? obj.monthlyBudget : null,
-    };
-  } catch {
-    return EMPTY;
-  }
+function fail(message: string, err?: { message?: string } | null) {
+  setState({ error: err?.message ? `${message}: ${err.message}` : message });
 }
 
-function getSnapshot(): BudgetData {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(STORAGE_KEY);
-  } catch {
-    // Storage unavailable (e.g. blocked by privacy settings): keep in-memory data.
-    return cachedData;
-  }
-  if (raw !== cachedRaw) {
-    cachedRaw = raw;
-    cachedData = parse(raw);
-  }
-  return cachedData;
+export function dismissError() {
+  setState({ error: null });
 }
 
-function getServerSnapshot(): BudgetData {
-  return EMPTY;
+type ExpenseRow = {
+  id: string;
+  description: string;
+  amount: number | string;
+  category: string;
+  spent_on: string;
+  created_at: string;
+};
+
+function fromRow(r: ExpenseRow): Expense {
+  return {
+    id: r.id,
+    description: r.description,
+    amount: Number(r.amount),
+    category: getCategory(r.category).id,
+    date: r.spent_on,
+    createdAt: Date.parse(r.created_at),
+  };
+}
+
+function toRow(e: Expense) {
+  return {
+    id: e.id,
+    description: e.description,
+    amount: e.amount,
+    category: e.category,
+    spent_on: e.date,
+    created_at: new Date(e.createdAt).toISOString(),
+  };
+}
+
+const PAGE = 1000;
+
+async function loadUserData(userId: string) {
+  const sb = getSupabase();
+  setState({ data: "loading" });
+
+  const rows: ExpenseRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb
+      .from("expenses")
+      .select("id, description, amount, category, spent_on, created_at")
+      .order("spent_on", { ascending: false })
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) return fail("Could not load your expenses", error);
+    rows.push(...(data as ExpenseRow[]));
+    if (data.length < PAGE) break;
+  }
+
+  const { data: budget, error } = await sb.from("budgets").select("monthly_budget").maybeSingle();
+  if (error) return fail("Could not load your budget", error);
+
+  // Ignore results if the user signed out or switched accounts meanwhile.
+  if (state.userId !== userId) return;
+  setState({
+    data: "ready",
+    expenses: rows.map(fromRow),
+    monthlyBudget: budget?.monthly_budget != null ? Number(budget.monthly_budget) : null,
+  });
+}
+
+function onSession(session: Session | null) {
+  const user = session?.user ?? null;
+  if (!user) {
+    setState(SIGNED_OUT);
+    return;
+  }
+  if (state.userId === user.id) {
+    setState({ auth: "signedIn", email: user.email ?? null });
+    return;
+  }
+  setState({ ...SIGNED_OUT, auth: "signedIn", userId: user.id, email: user.email ?? null });
+  // Run outside the auth callback: Supabase calls made inside it can deadlock.
+  setTimeout(() => void loadUserData(user.id), 0);
+}
+
+function start() {
+  if (started) return;
+  started = true;
+  const sb = getSupabase();
+  sb.auth.onAuthStateChange((_event, session) => onSession(session));
 }
 
 function subscribe(callback: () => void) {
   listeners.add(callback);
-  // Keep multiple open tabs in sync.
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === STORAGE_KEY || e.key === null) callback();
-  };
-  window.addEventListener("storage", onStorage);
+  start();
   return () => {
     listeners.delete(callback);
-    window.removeEventListener("storage", onStorage);
   };
 }
 
-function update(fn: (prev: BudgetData) => BudgetData) {
-  const next = fn(getSnapshot());
-  const raw = JSON.stringify(next);
-  try {
-    window.localStorage.setItem(STORAGE_KEY, raw);
-    cachedRaw = raw;
-  } catch {
-    // Could not persist (quota or blocked); still update in memory for this session.
-    cachedRaw = undefined;
-  }
-  cachedData = next;
-  listeners.forEach((l) => l());
-}
-
-export function useBudgetData(): BudgetData {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-}
-
-function newId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function addExpense(input: Omit<Expense, "id" | "createdAt">): Expense {
-  const expense: Expense = { ...input, id: newId(), createdAt: Date.now() };
-  update((d) => ({ ...d, expenses: [...d.expenses, expense] }));
-  return expense;
-}
-
-export function restoreExpense(expense: Expense) {
-  update((d) =>
-    d.expenses.some((e) => e.id === expense.id) ? d : { ...d, expenses: [...d.expenses, expense] },
+export function useAppState(): AppState {
+  return useSyncExternalStore(
+    subscribe,
+    () => state,
+    () => SERVER_STATE,
   );
 }
 
-export function deleteExpense(id: string) {
-  update((d) => ({ ...d, expenses: d.expenses.filter((e) => e.id !== id) }));
+/* ---------- Auth ---------- */
+
+export async function signIn(email: string, password: string): Promise<string | null> {
+  const { error } = await getSupabase().auth.signInWithPassword({ email, password });
+  return error ? error.message : null;
 }
 
-export function setMonthlyBudget(amount: number | null) {
-  update((d) => ({ ...d, monthlyBudget: amount && amount > 0 ? amount : null }));
+/** Returns an error message, or null plus whether the email still needs confirming. */
+export async function signUp(
+  email: string,
+  password: string,
+): Promise<{ error: string | null; needsConfirmation: boolean }> {
+  const { data, error } = await getSupabase().auth.signUp({
+    email,
+    password,
+    options: { emailRedirectTo: window.location.origin },
+  });
+  if (error) return { error: error.message, needsConfirmation: false };
+  return { error: null, needsConfirmation: !data.session };
 }
 
-export function clearAllData() {
-  update(() => EMPTY);
+export async function signOut() {
+  const { error } = await getSupabase().auth.signOut();
+  if (error) fail("Could not sign out", error);
 }
 
-/**
- * True when sample data should be loaded: on the first visit, or when the browser
- * still holds untouched sample data from before the app switched to KWD (that data
- * was saved with a `currency` field and USD-sized amounts).
- */
-export function shouldLoadSampleData(): boolean {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === null) return true;
-    const obj = JSON.parse(raw) as { currency?: unknown; expenses?: { id?: unknown }[] };
-    return (
-      obj.currency !== undefined &&
-      obj.currency !== CURRENCY &&
-      Array.isArray(obj.expenses) &&
-      obj.expenses.every((e) => typeof e.id === "string" && e.id.startsWith("sample-"))
-    );
-  } catch {
-    return false;
+/* ---------- Data actions (optimistic: update the screen first, roll back on error) ---------- */
+
+function newId(): string {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  // RFC 4122 v4 fallback for non-secure contexts.
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+export async function addExpense(input: Omit<Expense, "id" | "createdAt">) {
+  const expense: Expense = { ...input, id: newId(), createdAt: Date.now() };
+  setState((s) => ({ expenses: [...s.expenses, expense] }));
+  const { error } = await getSupabase().from("expenses").insert(toRow(expense));
+  if (error) {
+    setState((s) => ({ expenses: s.expenses.filter((e) => e.id !== expense.id) }));
+    fail("Could not save the expense", error);
   }
 }
 
-/** Replace expenses and budget with sample data for this month and the two before it. */
-export function loadSampleData() {
-  update(() => ({ expenses: generateSampleExpenses(), monthlyBudget: 750 }));
+export async function restoreExpense(expense: Expense) {
+  if (state.expenses.some((e) => e.id === expense.id)) return;
+  setState((s) => ({ expenses: [...s.expenses, expense] }));
+  const { error } = await getSupabase().from("expenses").insert(toRow(expense));
+  if (error) {
+    setState((s) => ({ expenses: s.expenses.filter((e) => e.id !== expense.id) }));
+    fail("Could not restore the expense", error);
+  }
+}
+
+export async function deleteExpense(id: string) {
+  const removed = state.expenses.find((e) => e.id === id);
+  if (!removed) return;
+  setState((s) => ({ expenses: s.expenses.filter((e) => e.id !== id) }));
+  const { error } = await getSupabase().from("expenses").delete().eq("id", id);
+  if (error) {
+    setState((s) => ({ expenses: [...s.expenses, removed] }));
+    fail("Could not delete the expense", error);
+  }
+}
+
+export async function setMonthlyBudget(amount: number | null) {
+  const userId = state.userId;
+  if (!userId) return;
+  const previous = state.monthlyBudget;
+  const next = amount && amount > 0 ? amount : null;
+  setState({ monthlyBudget: next });
+  const { error } = await getSupabase()
+    .from("budgets")
+    .upsert({ user_id: userId, monthly_budget: next, updated_at: new Date().toISOString() });
+  if (error) {
+    setState({ monthlyBudget: previous });
+    fail("Could not save the budget", error);
+  }
+}
+
+/** Delete all of the signed-in user's expenses and their budget. */
+export async function clearAllData() {
+  const userId = state.userId;
+  if (!userId) return;
+  const sb = getSupabase();
+  const [a, b] = await Promise.all([
+    sb.from("expenses").delete().eq("user_id", userId),
+    sb.from("budgets").delete().eq("user_id", userId),
+  ]);
+  if (a.error || b.error) fail("Could not reset your data", a.error ?? b.error);
+  await loadUserData(userId);
+}
+
+/** Replace the user's expenses and budget with sample data for this month and the two before it. */
+export async function loadSampleData() {
+  const userId = state.userId;
+  if (!userId) return;
+  const sb = getSupabase();
+  setState({ data: "loading" });
+
+  const del = await sb.from("expenses").delete().eq("user_id", userId);
+  if (del.error) {
+    fail("Could not clear old expenses", del.error);
+    return loadUserData(userId);
+  }
+  const rows = generateSampleExpenses().map((e) => toRow({ ...e, id: newId() }));
+  const ins = await sb.from("expenses").insert(rows);
+  if (ins.error) fail("Could not add sample expenses", ins.error);
+  const bud = await sb
+    .from("budgets")
+    .upsert({ user_id: userId, monthly_budget: 750, updated_at: new Date().toISOString() });
+  if (bud.error) fail("Could not set the sample budget", bud.error);
+
+  await loadUserData(userId);
 }
 
 /* ---------- Formatting ---------- */
