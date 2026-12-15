@@ -9,6 +9,7 @@ import {
   getSignedUrls,
   isVideo,
   MEDIA_LIMITS_TEXT,
+  MEDIA_TOTAL_BYTES,
   uploadAttachments,
   useAppState,
   type Attachment,
@@ -223,7 +224,10 @@ export default function MediaGallery({ expense, onClose }: Props) {
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-zinc-200 px-5 py-3">
-          <p className="text-xs text-zinc-500">{MEDIA_LIMITS_TEXT}. Only you can see them.</p>
+          <div className="min-w-0 text-xs text-zinc-500">
+            <p>{MEDIA_LIMITS_TEXT}. Only you can see them.</p>
+            {app.mediaUsedBytes !== null && <StorageMeter used={app.mediaUsedBytes} />}
+          </div>
           <input
             ref={inputRef}
             type="file"
@@ -241,6 +245,21 @@ export default function MediaGallery({ expense, onClose }: Props) {
           </button>
         </footer>
       </div>
+    </div>
+  );
+}
+
+function StorageMeter({ used }: { used: number }) {
+  const pct = Math.min((used / MEDIA_TOTAL_BYTES) * 100, 100);
+  const color = pct >= 100 ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500";
+  return (
+    <div className="mt-1.5 flex items-center gap-2">
+      <div className="h-1.5 w-28 shrink-0 rounded-full bg-zinc-200" aria-hidden>
+        <div className={`h-full rounded-full ${color}`} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="tabular-nums">
+        {formatSize(used)} of 50 MB used{pct >= 100 ? " — storage full" : ""}
+      </span>
     </div>
   );
 }

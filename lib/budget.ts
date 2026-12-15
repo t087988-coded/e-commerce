@@ -67,10 +67,11 @@ export function parseDateKey(key: string): Date {
 /* ---------- Attachments (pictures & videos in the "media" bucket) ---------- */
 
 export const MEDIA_BUCKET = "media";
-/** Upload caps (also enforced in Supabase): 2 MB per picture, 20 MB per video. */
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** Upload caps (also enforced in Supabase): 5 MB per picture, 20 MB per video, 50 MB for the whole bucket. */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
-export const MEDIA_LIMITS_TEXT = "Pictures up to 2 MB, videos up to 20 MB";
+export const MEDIA_TOTAL_BYTES = 50 * 1024 * 1024;
+export const MEDIA_LIMITS_TEXT = "Pictures up to 5 MB, videos up to 20 MB, 50 MB in total";
 export const ACCEPTED_MEDIA = "image/*,video/*";
 
 export type Attachment = {
@@ -102,7 +103,7 @@ export function validateMediaFile(file: File): string | null {
     return `"${file.name}" is not a picture or video.`;
   }
   if (file.type.startsWith("image/") && file.size > MAX_IMAGE_BYTES) {
-    return `"${file.name}" is ${formatBytes(file.size)}. Pictures can be up to 2 MB.`;
+    return `"${file.name}" is ${formatBytes(file.size)}. Pictures can be up to 5 MB.`;
   }
   if (file.type.startsWith("video/") && file.size > MAX_VIDEO_BYTES) {
     return `"${file.name}" is ${formatBytes(file.size)}. Videos can be up to 20 MB.`;
@@ -125,6 +126,8 @@ export type AppState = {
   monthlyBudget: number | null;
   attachments: Attachment[];
   uploads: PendingUpload[];
+  /** Bytes stored in the media bucket (all users); null until known. */
+  mediaUsedBytes: number | null;
   /** Last error from Supabase, shown to the user until dismissed. */
   error: string | null;
 };
@@ -138,6 +141,7 @@ const SIGNED_OUT: AppState = {
   monthlyBudget: null,
   attachments: [],
   uploads: [],
+  mediaUsedBytes: null,
   error: null,
 };
 
@@ -268,6 +272,16 @@ async function loadUserData(userId: string) {
     attachments: attachmentRows.map(attachmentFromRow),
     monthlyBudget: budget?.monthly_budget != null ? Number(budget.monthly_budget) : null,
   });
+  void refreshMediaUsage();
+}
+
+/** Asks Supabase how full the media bucket is (one number, all users combined). */
+export async function refreshMediaUsage(): Promise<number | null> {
+  const { data, error } = await getSupabase().rpc("media_bucket_bytes");
+  if (error) return null;
+  const used = Number(data);
+  setState({ mediaUsedBytes: used });
+  return used;
 }
 
 function onSession(session: Session | null) {
@@ -411,8 +425,12 @@ export async function purgeFiles(paths: string[]) {
   const sb = getSupabase();
   for (let i = 0; i < paths.length; i += 100) {
     const { error } = await sb.storage.from(MEDIA_BUCKET).remove(paths.slice(i, i + 100));
-    if (error) return fail("Could not delete some pictures and videos", error);
+    if (error) {
+      fail("Could not delete some pictures and videos", error);
+      break;
+    }
   }
+  void refreshMediaUsage();
 }
 
 /* ---------- Attachment actions ---------- */
@@ -440,10 +458,24 @@ export async function uploadAttachments(expenseId: string, files: File[]) {
     if (problem) problems.push(problem);
     else valid.push(file);
   }
+  // Keep within the bucket's 50 MB total: take files in order while they still fit.
+  const used = (await refreshMediaUsage()) ?? state.mediaUsedBytes ?? 0;
+  let free = MEDIA_TOTAL_BYTES - used;
+  const fitting: File[] = [];
+  for (const file of valid) {
+    if (file.size <= free) {
+      fitting.push(file);
+      free -= file.size;
+    } else {
+      problems.push(
+        `Not enough storage for "${file.name}" (${formatBytes(file.size)}): ${formatBytes(Math.max(free, 0))} left of 50 MB.`,
+      );
+    }
+  }
   if (problems.length > 0) fail(problems.join(" "));
 
   await Promise.all(
-    valid.map(async (file) => {
+    fitting.map(async (file) => {
       const id = newId();
       const pending: PendingUpload = { tempId: id, expenseId, fileName: file.name, mimeType: file.type };
       setState((s) => ({ uploads: [...s.uploads, pending] }));
@@ -476,6 +508,7 @@ export async function uploadAttachments(expenseId: string, files: File[]) {
       setState((s) => ({ attachments: [...s.attachments, attachment] }));
     }),
   );
+  void refreshMediaUsage();
 }
 
 export async function deleteAttachment(attachment: Attachment) {
