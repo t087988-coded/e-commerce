@@ -64,6 +64,41 @@ export function parseDateKey(key: string): Date {
   return new Date(y, m - 1, d ?? 1);
 }
 
+/* ---------- Attachments (pictures & videos in the "media" bucket) ---------- */
+
+export const MEDIA_BUCKET = "media";
+/** Supabase free plan maximum per file. */
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+export const ACCEPTED_MEDIA = "image/*,video/*";
+
+export type Attachment = {
+  id: string;
+  expenseId: string;
+  /** Object path inside the bucket: "<user id>/<expense id>/<file>" */
+  path: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  createdAt: number;
+};
+
+/** A file that is still uploading, shown with a spinner. */
+export type PendingUpload = { tempId: string; expenseId: string; fileName: string; mimeType: string };
+
+export function isVideo(mimeType: string) {
+  return mimeType.startsWith("video/");
+}
+
+/** Returns an error message if the file can't be attached, otherwise null. */
+export function validateMediaFile(file: File): string | null {
+  if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+    return `"${file.name}" is not a picture or video.`;
+  }
+  if (file.size > MAX_FILE_BYTES) return `"${file.name}" is larger than 50 MB.`;
+  if (file.size === 0) return `"${file.name}" is empty.`;
+  return null;
+}
+
 /* ---------- Supabase-backed store ---------- */
 
 export type AppState = {
@@ -76,6 +111,8 @@ export type AppState = {
   expenses: Expense[];
   /** Monthly spending limit; null when not set */
   monthlyBudget: number | null;
+  attachments: Attachment[];
+  uploads: PendingUpload[];
   /** Last error from Supabase, shown to the user until dismissed. */
   error: string | null;
 };
@@ -87,6 +124,8 @@ const SIGNED_OUT: AppState = {
   data: "idle",
   expenses: [],
   monthlyBudget: null,
+  attachments: [],
+  uploads: [],
   error: null,
 };
 
@@ -140,6 +179,40 @@ function toRow(e: Expense) {
   };
 }
 
+type AttachmentRow = {
+  id: string;
+  expense_id: string;
+  path: string;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number | string;
+  created_at: string;
+};
+
+function attachmentFromRow(r: AttachmentRow): Attachment {
+  return {
+    id: r.id,
+    expenseId: r.expense_id,
+    path: r.path,
+    fileName: r.file_name,
+    mimeType: r.mime_type,
+    size: Number(r.size_bytes),
+    createdAt: Date.parse(r.created_at),
+  };
+}
+
+function attachmentToRow(a: Attachment) {
+  return {
+    id: a.id,
+    expense_id: a.expenseId,
+    path: a.path,
+    file_name: a.fileName,
+    mime_type: a.mimeType,
+    size_bytes: a.size,
+    created_at: new Date(a.createdAt).toISOString(),
+  };
+}
+
 const PAGE = 1000;
 
 async function loadUserData(userId: string) {
@@ -159,6 +232,19 @@ async function loadUserData(userId: string) {
     if (data.length < PAGE) break;
   }
 
+  const attachmentRows: AttachmentRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb
+      .from("expense_attachments")
+      .select("id, expense_id, path, file_name, mime_type, size_bytes, created_at")
+      .order("created_at")
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) return fail("Could not load your pictures and videos", error);
+    attachmentRows.push(...(data as AttachmentRow[]));
+    if (data.length < PAGE) break;
+  }
+
   const { data: budget, error } = await sb.from("budgets").select("monthly_budget").maybeSingle();
   if (error) return fail("Could not load your budget", error);
 
@@ -167,6 +253,7 @@ async function loadUserData(userId: string) {
   setState({
     data: "ready",
     expenses: rows.map(fromRow),
+    attachments: attachmentRows.map(attachmentFromRow),
     monthlyBudget: budget?.monthly_budget != null ? Number(budget.monthly_budget) : null,
   });
 }
@@ -246,35 +333,179 @@ function newId(): string {
   });
 }
 
-export async function addExpense(input: Omit<Expense, "id" | "createdAt">) {
+/** Saves a new expense. Resolves to the saved expense, or null if saving failed. */
+export async function addExpense(input: Omit<Expense, "id" | "createdAt">): Promise<Expense | null> {
   const expense: Expense = { ...input, id: newId(), createdAt: Date.now() };
   setState((s) => ({ expenses: [...s.expenses, expense] }));
   const { error } = await getSupabase().from("expenses").insert(toRow(expense));
   if (error) {
     setState((s) => ({ expenses: s.expenses.filter((e) => e.id !== expense.id) }));
     fail("Could not save the expense", error);
+    return null;
   }
+  return expense;
 }
 
-export async function restoreExpense(expense: Expense) {
+/** Undo a delete: puts the expense and its attachment records back (the files were kept). */
+export async function restoreExpense(expense: Expense, attachments: Attachment[] = []) {
   if (state.expenses.some((e) => e.id === expense.id)) return;
-  setState((s) => ({ expenses: [...s.expenses, expense] }));
-  const { error } = await getSupabase().from("expenses").insert(toRow(expense));
+  setState((s) => ({ expenses: [...s.expenses, expense], attachments: [...s.attachments, ...attachments] }));
+  const sb = getSupabase();
+  const { error } = await sb.from("expenses").insert(toRow(expense));
   if (error) {
-    setState((s) => ({ expenses: s.expenses.filter((e) => e.id !== expense.id) }));
+    setState((s) => ({
+      expenses: s.expenses.filter((e) => e.id !== expense.id),
+      attachments: s.attachments.filter((a) => a.expenseId !== expense.id),
+    }));
     fail("Could not restore the expense", error);
+    return;
+  }
+  if (attachments.length > 0) {
+    const res = await sb.from("expense_attachments").insert(attachments.map(attachmentToRow));
+    if (res.error) {
+      setState((s) => ({ attachments: s.attachments.filter((a) => a.expenseId !== expense.id) }));
+      fail("Restored the expense, but not its pictures and videos", res.error);
+    }
   }
 }
 
-export async function deleteExpense(id: string) {
+/**
+ * Deletes an expense and its attachment records. The files themselves stay in storage
+ * so the delete can be undone; call purgeFiles() once the undo window has passed.
+ * Resolves to the attachments that belonged to the expense, or null if the delete failed.
+ */
+export async function deleteExpense(id: string): Promise<Attachment[] | null> {
   const removed = state.expenses.find((e) => e.id === id);
-  if (!removed) return;
-  setState((s) => ({ expenses: s.expenses.filter((e) => e.id !== id) }));
+  if (!removed) return null;
+  const removedAttachments = state.attachments.filter((a) => a.expenseId === id);
+  setState((s) => ({
+    expenses: s.expenses.filter((e) => e.id !== id),
+    attachments: s.attachments.filter((a) => a.expenseId !== id),
+  }));
   const { error } = await getSupabase().from("expenses").delete().eq("id", id);
   if (error) {
-    setState((s) => ({ expenses: [...s.expenses, removed] }));
+    setState((s) => ({
+      expenses: [...s.expenses, removed],
+      attachments: [...s.attachments, ...removedAttachments],
+    }));
     fail("Could not delete the expense", error);
+    return null;
   }
+  return removedAttachments;
+}
+
+/** Permanently removes files from the media bucket. */
+export async function purgeFiles(paths: string[]) {
+  const sb = getSupabase();
+  for (let i = 0; i < paths.length; i += 100) {
+    const { error } = await sb.storage.from(MEDIA_BUCKET).remove(paths.slice(i, i + 100));
+    if (error) return fail("Could not delete some pictures and videos", error);
+  }
+}
+
+/* ---------- Attachment actions ---------- */
+
+/** Keeps letters, digits and a few safe characters so storage accepts the file name. */
+function safeFileName(name: string): string {
+  const cleaned = name
+    .normalize("NFKD")
+    .replace(/[^\w.\-() ]+/g, "")
+    .replace(/\s+/g, "-")
+    .slice(-80);
+  return cleaned.replace(/^[.-]+/, "") || "file";
+}
+
+/** Uploads pictures/videos to the media bucket and links them to an expense. */
+export async function uploadAttachments(expenseId: string, files: File[]) {
+  const userId = state.userId;
+  if (!userId) return;
+  const sb = getSupabase();
+
+  const valid: File[] = [];
+  for (const file of files) {
+    const problem = validateMediaFile(file);
+    if (problem) fail(problem);
+    else valid.push(file);
+  }
+
+  await Promise.all(
+    valid.map(async (file) => {
+      const id = newId();
+      const pending: PendingUpload = { tempId: id, expenseId, fileName: file.name, mimeType: file.type };
+      setState((s) => ({ uploads: [...s.uploads, pending] }));
+      const done = () => setState((s) => ({ uploads: s.uploads.filter((u) => u.tempId !== id) }));
+
+      const path = `${userId}/${expenseId}/${id}-${safeFileName(file.name)}`;
+      const up = await sb.storage
+        .from(MEDIA_BUCKET)
+        .upload(path, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+      if (up.error) {
+        done();
+        return fail(`Could not upload "${file.name}"`, up.error);
+      }
+
+      const attachment: Attachment = {
+        id,
+        expenseId,
+        path,
+        fileName: file.name.slice(0, 255),
+        mimeType: file.type,
+        size: file.size,
+        createdAt: Date.now(),
+      };
+      const ins = await sb.from("expense_attachments").insert(attachmentToRow(attachment));
+      done();
+      if (ins.error) {
+        await sb.storage.from(MEDIA_BUCKET).remove([path]);
+        return fail(`Could not save "${file.name}"`, ins.error);
+      }
+      setState((s) => ({ attachments: [...s.attachments, attachment] }));
+    }),
+  );
+}
+
+export async function deleteAttachment(attachment: Attachment) {
+  setState((s) => ({ attachments: s.attachments.filter((a) => a.id !== attachment.id) }));
+  const sb = getSupabase();
+  const { error } = await sb.from("expense_attachments").delete().eq("id", attachment.id);
+  if (error) {
+    setState((s) => ({ attachments: [...s.attachments, attachment] }));
+    return fail("Could not delete the file", error);
+  }
+  await purgeFiles([attachment.path]);
+}
+
+/* Signed URLs: the bucket is private, so files are shown through short-lived links. */
+
+const SIGNED_URL_SECONDS = 60 * 60;
+const signedUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+/** Returns a map of path → temporary URL, reusing links that are still valid for 5+ minutes. */
+export async function getSignedUrls(paths: string[]): Promise<Record<string, string>> {
+  const now = Date.now();
+  const result: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const p of paths) {
+    const hit = signedUrlCache.get(p);
+    if (hit && hit.expiresAt - now > 5 * 60 * 1000) result[p] = hit.url;
+    else missing.push(p);
+  }
+  if (missing.length > 0) {
+    const { data, error } = await getSupabase()
+      .storage.from(MEDIA_BUCKET)
+      .createSignedUrls(missing, SIGNED_URL_SECONDS);
+    if (error) {
+      fail("Could not load pictures and videos", error);
+      return result;
+    }
+    for (const item of data) {
+      if (item.path && item.signedUrl) {
+        signedUrlCache.set(item.path, { url: item.signedUrl, expiresAt: now + SIGNED_URL_SECONDS * 1000 });
+        result[item.path] = item.signedUrl;
+      }
+    }
+  }
+  return result;
 }
 
 export async function setMonthlyBudget(amount: number | null) {
@@ -292,31 +523,35 @@ export async function setMonthlyBudget(amount: number | null) {
   }
 }
 
-/** Delete all of the signed-in user's expenses and their budget. */
+/** Delete all of the signed-in user's expenses, pictures, videos and budget. */
 export async function clearAllData() {
   const userId = state.userId;
   if (!userId) return;
   const sb = getSupabase();
+  const paths = state.attachments.map((a) => a.path);
   const [a, b] = await Promise.all([
     sb.from("expenses").delete().eq("user_id", userId),
     sb.from("budgets").delete().eq("user_id", userId),
   ]);
   if (a.error || b.error) fail("Could not reset your data", a.error ?? b.error);
+  else await purgeFiles(paths);
   await loadUserData(userId);
 }
 
-/** Replace the user's expenses and budget with sample data for this month and the two before it. */
+/** Replace the user's expenses, files and budget with sample data for this month and the two before it. */
 export async function loadSampleData() {
   const userId = state.userId;
   if (!userId) return;
   const sb = getSupabase();
   setState({ data: "loading" });
 
+  const paths = state.attachments.map((a) => a.path);
   const del = await sb.from("expenses").delete().eq("user_id", userId);
   if (del.error) {
     fail("Could not clear old expenses", del.error);
     return loadUserData(userId);
   }
+  await purgeFiles(paths);
   const rows = generateSampleExpenses().map((e) => toRow({ ...e, id: newId() }));
   const ins = await sb.from("expenses").insert(rows);
   if (ins.error) fail("Could not add sample expenses", ins.error);

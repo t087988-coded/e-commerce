@@ -1,6 +1,7 @@
 "use client";
 
 import { CATEGORIES, getCategory, parseDateKey, type CategoryId, type Expense } from "@/lib/budget";
+import { Spinner } from "./MediaGallery";
 
 type Props = {
   expenses: Expense[];
@@ -11,6 +12,11 @@ type Props = {
   query: string;
   onQueryChange: (q: string) => void;
   onDelete: (expense: Expense) => void;
+  /** Number of pictures/videos per expense id. */
+  mediaCounts: Record<string, number>;
+  /** Expense ids with files still uploading. */
+  uploadingIds: Set<string>;
+  onOpenMedia: (expense: Expense) => void;
 };
 
 const dayFormatter = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
@@ -24,6 +30,9 @@ export default function ExpenseList({
   query,
   onQueryChange,
   onDelete,
+  mediaCounts,
+  uploadingIds,
+  onOpenMedia,
 }: Props) {
   // Group by day (expenses arrive sorted newest first).
   const groups: { date: string; items: Expense[]; total: number }[] = [];
@@ -99,6 +108,12 @@ export default function ExpenseList({
                         <p className="truncate text-sm font-medium text-zinc-900">{e.description}</p>
                         <p className="text-xs text-zinc-500">{cat.name}</p>
                       </div>
+                      <MediaButton
+                        count={mediaCounts[e.id] ?? 0}
+                        uploading={uploadingIds.has(e.id)}
+                        label={e.description}
+                        onClick={() => onOpenMedia(e)}
+                      />
                       <span className="shrink-0 text-sm font-semibold tabular-nums text-zinc-900">
                         {format(e.amount)}
                       </span>
@@ -125,5 +140,45 @@ export default function ExpenseList({
         </div>
       )}
     </div>
+  );
+}
+
+function MediaButton({
+  count,
+  uploading,
+  label,
+  onClick,
+}: {
+  count: number;
+  uploading: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  const has = count > 0;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={has ? `${count} pictures or videos for ${label}` : `Add pictures or videos to ${label}`}
+      title={has ? `${count} picture${count === 1 ? "" : "s"} / video${count === 1 ? "" : "s"}` : "Add pictures or videos"}
+      className={`flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs transition ${
+        has || uploading
+          ? "bg-emerald-50 font-medium text-emerald-800 hover:bg-emerald-100"
+          : "text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+      }`}
+    >
+      {uploading ? (
+        <Spinner className="h-4 w-4" />
+      ) : (
+        <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
+          <path
+            fillRule="evenodd"
+            d="M1 8a2 2 0 0 1 2-2h.93a2 2 0 0 0 1.664-.89l.812-1.22A2 2 0 0 1 8.07 3h3.86a2 2 0 0 1 1.664.89l.812 1.22A2 2 0 0 0 16.07 6H17a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8Zm13.5 3a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM10 14a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+            clipRule="evenodd"
+          />
+        </svg>
+      )}
+      {has && <span className="tabular-nums">{count}</span>}
+    </button>
   );
 }

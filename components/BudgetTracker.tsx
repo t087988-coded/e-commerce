@@ -9,12 +9,14 @@ import {
   loadSampleData,
   formatMoney as format,
   parseDateKey,
+  purgeFiles,
   restoreExpense,
   setMonthlyBudget,
   shiftMonth,
   signOut,
   toMonthKey,
   useAppState,
+  type Attachment,
   type CategoryId,
   type Expense,
 } from "@/lib/budget";
@@ -22,6 +24,7 @@ import ExpenseForm from "./ExpenseForm";
 import CategoryBreakdown, { type CategoryTotal } from "./CategoryBreakdown";
 import ExpenseList from "./ExpenseList";
 import AuthForm from "./AuthForm";
+import MediaGallery from "./MediaGallery";
 
 const noopSubscribe = () => () => {};
 
@@ -70,7 +73,15 @@ function Tracker() {
   const [month, setMonth] = useState(currentMonth);
   const [filter, setFilter] = useState<CategoryId | "all">("all");
   const [query, setQuery] = useState("");
-  const [deleted, setDeleted] = useState<Expense | null>(null);
+  const [deleted, setDeleted] = useState<{ expense: Expense; attachments: Attachment[] } | null>(null);
+  const [mediaFor, setMediaFor] = useState<Expense | null>(null);
+
+  const mediaCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const a of data.attachments) counts[a.expenseId] = (counts[a.expenseId] ?? 0) + 1;
+    return counts;
+  }, [data.attachments]);
+  const uploadingIds = useMemo(() => new Set(data.uploads.map((u) => u.expenseId)), [data.uploads]);
 
   const monthExpenses = useMemo(
     () => data.expenses.filter((e) => e.date.startsWith(month)),
@@ -110,16 +121,22 @@ function Tracker() {
     month === currentMonth ? new Date().getDate() : month < currentMonth ? daysInMonth : 0;
   const dailyAvg = daysCounted > 0 ? total / daysCounted : 0;
 
-  // Undo window for deletes.
+  // Undo window for deletes. When it closes, the expense's files are removed for good.
   useEffect(() => {
     if (!deleted) return;
-    const t = setTimeout(() => setDeleted(null), 6000);
+    const t = setTimeout(() => {
+      if (deleted.attachments.length > 0) void purgeFiles(deleted.attachments.map((a) => a.path));
+      setDeleted(null);
+    }, 6000);
     return () => clearTimeout(t);
   }, [deleted]);
 
-  function handleDelete(e: Expense) {
-    deleteExpense(e.id);
-    setDeleted(e);
+  async function handleDelete(e: Expense) {
+    // A new delete ends the previous undo window early.
+    if (deleted && deleted.attachments.length > 0) void purgeFiles(deleted.attachments.map((a) => a.path));
+    setDeleted(null);
+    const attachments = await deleteExpense(e.id);
+    if (attachments) setDeleted({ expense: e, attachments });
   }
 
   function handleAdded(date: string) {
@@ -130,7 +147,7 @@ function Tracker() {
   function handleLoadSample() {
     if (
       data.expenses.length === 0 ||
-      window.confirm("Replace your expenses and budget with sample data for the last 3 months? This cannot be undone.")
+      window.confirm("Replace your expenses, pictures, videos and budget with sample data for the last 3 months? This cannot be undone.")
     ) {
       loadSampleData();
       setDeleted(null);
@@ -139,7 +156,7 @@ function Tracker() {
   }
 
   function handleReset() {
-    if (window.confirm("Delete all your expenses and your budget from your account? This cannot be undone.")) {
+    if (window.confirm("Delete all your expenses, pictures, videos and your budget from your account? This cannot be undone.")) {
       clearAllData();
       setDeleted(null);
       setFilter("all");
@@ -300,12 +317,15 @@ function Tracker() {
             query={query}
             onQueryChange={setQuery}
             onDelete={handleDelete}
+            mediaCounts={mediaCounts}
+            uploadingIds={uploadingIds}
+            onOpenMedia={setMediaFor}
           />
         </Panel>
       </div>
 
       <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
-        <p>Your expenses are saved to your account in Supabase.</p>
+        <p>Your expenses, pictures and videos are saved to your account in Supabase.</p>
         <div className="flex gap-4">
           <button type="button" onClick={handleLoadSample} className="text-zinc-500 hover:text-zinc-800 hover:underline">
             Load sample data
@@ -318,17 +338,19 @@ function Tracker() {
         </div>
       </footer>
 
+      {mediaFor && <MediaGallery expense={mediaFor} onClose={() => setMediaFor(null)} />}
+
       {/* Undo toast */}
       {deleted && (
         <div
           role="status"
           className="fixed bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-white shadow-lg"
         >
-          <span className="max-w-60 truncate">Deleted “{deleted.description}”</span>
+          <span className="max-w-60 truncate">Deleted “{deleted.expense.description}”</span>
           <button
             type="button"
             onClick={() => {
-              restoreExpense(deleted);
+              restoreExpense(deleted.expense, deleted.attachments);
               setDeleted(null);
             }}
             className="font-semibold text-emerald-400 hover:text-emerald-300"
