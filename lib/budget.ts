@@ -67,8 +67,10 @@ export function parseDateKey(key: string): Date {
 /* ---------- Attachments (pictures & videos in the "media" bucket) ---------- */
 
 export const MEDIA_BUCKET = "media";
-/** Supabase free plan maximum per file. */
-export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** Upload caps (also enforced in Supabase): 2 MB per picture, 20 MB per video. */
+export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+export const MEDIA_LIMITS_TEXT = "Pictures up to 2 MB, videos up to 20 MB";
 export const ACCEPTED_MEDIA = "image/*,video/*";
 
 export type Attachment = {
@@ -85,6 +87,11 @@ export type Attachment = {
 /** A file that is still uploading, shown with a spinner. */
 export type PendingUpload = { tempId: string; expenseId: string; fileName: string; mimeType: string };
 
+export function formatBytes(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function isVideo(mimeType: string) {
   return mimeType.startsWith("video/");
 }
@@ -94,7 +101,12 @@ export function validateMediaFile(file: File): string | null {
   if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
     return `"${file.name}" is not a picture or video.`;
   }
-  if (file.size > MAX_FILE_BYTES) return `"${file.name}" is larger than 50 MB.`;
+  if (file.type.startsWith("image/") && file.size > MAX_IMAGE_BYTES) {
+    return `"${file.name}" is ${formatBytes(file.size)}. Pictures can be up to 2 MB.`;
+  }
+  if (file.type.startsWith("video/") && file.size > MAX_VIDEO_BYTES) {
+    return `"${file.name}" is ${formatBytes(file.size)}. Videos can be up to 20 MB.`;
+  }
   if (file.size === 0) return `"${file.name}" is empty.`;
   return null;
 }
@@ -422,11 +434,13 @@ export async function uploadAttachments(expenseId: string, files: File[]) {
   const sb = getSupabase();
 
   const valid: File[] = [];
+  const problems: string[] = [];
   for (const file of files) {
     const problem = validateMediaFile(file);
-    if (problem) fail(problem);
+    if (problem) problems.push(problem);
     else valid.push(file);
   }
+  if (problems.length > 0) fail(problems.join(" "));
 
   await Promise.all(
     valid.map(async (file) => {

@@ -6,6 +6,7 @@ import {
   addExpense,
   CATEGORIES,
   CURRENCY,
+  MEDIA_LIMITS_TEXT,
   toDateKey,
   uploadAttachments,
   validateMediaFile,
@@ -27,8 +28,8 @@ export default function ExpenseForm({ onAdded }: Props) {
 
   function addFiles(list: FileList | null) {
     const picked = Array.from(list ?? []);
-    const problem = picked.map(validateMediaFile).find(Boolean);
-    if (problem) setError(problem);
+    const problems = picked.map(validateMediaFile).filter(Boolean);
+    setError(problems.length > 0 ? problems.join(" ") : null);
     setFiles((prev) => [...prev, ...picked.filter((f) => !validateMediaFile(f))]);
   }
 
@@ -152,6 +153,7 @@ export default function ExpenseForm({ onAdded }: Props) {
           </svg>
           Attach receipt photo or video
         </button>
+        <p className="mt-1 text-xs text-zinc-400">{MEDIA_LIMITS_TEXT}</p>
         {files.length > 0 && (
           <ul className="mt-2 space-y-1">
             {files.map((f, i) => (

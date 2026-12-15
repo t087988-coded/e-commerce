@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   ACCEPTED_MEDIA,
   deleteAttachment,
+  formatBytes as formatSize,
   formatMoney,
   getSignedUrls,
   isVideo,
+  MEDIA_LIMITS_TEXT,
   uploadAttachments,
   useAppState,
   type Attachment,
@@ -28,11 +30,6 @@ export function useSignedUrls(paths: string[]) {
     };
   }, [key]);
   return urls;
-}
-
-function formatSize(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function Spinner({ className = "h-5 w-5" }: { className?: string }) {
@@ -226,7 +223,7 @@ export default function MediaGallery({ expense, onClose }: Props) {
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-zinc-200 px-5 py-3">
-          <p className="text-xs text-zinc-500">Pictures or videos, up to 50 MB each. Only you can see them.</p>
+          <p className="text-xs text-zinc-500">{MEDIA_LIMITS_TEXT}. Only you can see them.</p>
           <input
             ref={inputRef}
             type="file"
