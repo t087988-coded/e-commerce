@@ -555,6 +555,20 @@ export async function getSignedUrls(paths: string[]): Promise<Record<string, str
   return result;
 }
 
+/** Asks the suggest-category edge function (OpenRouter) for a category. */
+export async function suggestCategory(
+  description: string,
+): Promise<{ category: CategoryId } | { error: string }> {
+  const { data, error } = await getSupabase().functions.invoke("suggest-category", {
+    body: { description },
+  });
+  if (error) return { error: "Couldn't get a suggestion right now." };
+  const id = data?.category;
+  return CATEGORIES.some((c) => c.id === id)
+    ? { category: id as CategoryId }
+    : { error: "Couldn't get a suggestion right now." };
+}
+
 export async function setMonthlyBudget(amount: number | null) {
   const userId = state.userId;
   if (!userId) return;

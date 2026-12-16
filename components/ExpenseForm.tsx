@@ -7,6 +7,7 @@ import {
   CATEGORIES,
   CURRENCY,
   MEDIA_LIMITS_TEXT,
+  suggestCategory,
   toDateKey,
   uploadAttachments,
   validateMediaFile,
@@ -24,6 +25,7 @@ export default function ExpenseForm({ onAdded }: Props) {
   const [date, setDate] = useState(() => toDateKey(new Date()));
   const [error, setError] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   function addFiles(list: FileList | null) {
@@ -31,6 +33,16 @@ export default function ExpenseForm({ onAdded }: Props) {
     const problems = picked.map(validateMediaFile).filter(Boolean);
     setError(problems.length > 0 ? problems.join(" ") : null);
     setFiles((prev) => [...prev, ...picked.filter((f) => !validateMediaFile(f))]);
+  }
+
+  async function handleSuggest() {
+    if (!description.trim()) return setError("Type what you spent on first.");
+    setSuggesting(true);
+    setError(null);
+    const result = await suggestCategory(description.trim());
+    setSuggesting(false);
+    if ("category" in result) setCategory(result.category);
+    else setError(result.error);
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
@@ -109,9 +121,19 @@ export default function ExpenseForm({ onAdded }: Props) {
       </div>
 
       <div>
-        <label htmlFor="category" className="mb-1 block text-xs font-medium text-zinc-600">
-          Category
-        </label>
+        <div className="mb-1 flex items-center justify-between">
+          <label htmlFor="category" className="block text-xs font-medium text-zinc-600">
+            Category
+          </label>
+          <button
+            type="button"
+            onClick={handleSuggest}
+            disabled={suggesting}
+            className="text-xs font-medium text-emerald-700 hover:text-emerald-900 disabled:text-zinc-400"
+          >
+            {suggesting ? "Thinking…" : "✨ Suggest with AI"}
+          </button>
+        </div>
         <select
           id="category"
           className={inputClass}
