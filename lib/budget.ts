@@ -112,6 +112,30 @@ export function validateMediaFile(file: File): string | null {
   return null;
 }
 
+/* ---------- Roles ---------- */
+
+export type Role = "admin" | "customer";
+
+/** One account as shown in the admin panel. */
+export type AdminUser = {
+  id: string;
+  email: string;
+  role: Role;
+  createdAt: number;
+  lastSignInAt: number | null;
+  expenseCount: number;
+  totalSpent: number;
+  mediaBytes: number;
+};
+
+export type AdminExpense = {
+  id: string;
+  description: string;
+  amount: number;
+  category: CategoryId;
+  date: string;
+};
+
 /* ---------- Supabase-backed store ---------- */
 
 export type AppState = {
@@ -119,6 +143,8 @@ export type AppState = {
   auth: "loading" | "signedOut" | "signedIn";
   userId: string | null;
   email: string | null;
+  /** "admin" or "customer"; null until loaded. */
+  role: Role | null;
   /** Whether the signed-in user's data has been fetched. */
   data: "idle" | "loading" | "ready";
   expenses: Expense[];
@@ -136,6 +162,7 @@ const SIGNED_OUT: AppState = {
   auth: "signedOut",
   userId: null,
   email: null,
+  role: null,
   data: "idle",
   expenses: [],
   monthlyBudget: null,
@@ -264,10 +291,18 @@ async function loadUserData(userId: string) {
   const { data: budget, error } = await sb.from("budgets").select("monthly_budget").maybeSingle();
   if (error) return fail("Could not load your budget", error);
 
+  const { data: profile, error: profileError } = await sb
+    .from("profiles")
+    .select("role")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) return fail("Could not load your role", profileError);
+
   // Ignore results if the user signed out or switched accounts meanwhile.
   if (state.userId !== userId) return;
   setState({
     data: "ready",
+    role: profile?.role === "admin" ? "admin" : "customer",
     expenses: rows.map(fromRow),
     attachments: attachmentRows.map(attachmentFromRow),
     monthlyBudget: budget?.monthly_budget != null ? Number(budget.monthly_budget) : null,
@@ -553,6 +588,43 @@ export async function getSignedUrls(paths: string[]): Promise<Record<string, str
     }
   }
   return result;
+}
+
+/* ---------- Admin (the database refuses these for customers) ---------- */
+
+export async function adminListUsers(): Promise<AdminUser[] | string> {
+  const { data, error } = await getSupabase().rpc("admin_list_users");
+  if (error) return error.message;
+  return (data as Record<string, string | number | null>[]).map((r) => ({
+    id: String(r.id),
+    email: String(r.email ?? ""),
+    role: r.role === "admin" ? "admin" : "customer",
+    createdAt: Date.parse(String(r.created_at)),
+    lastSignInAt: r.last_sign_in_at ? Date.parse(String(r.last_sign_in_at)) : null,
+    expenseCount: Number(r.expense_count),
+    totalSpent: Number(r.total_spent),
+    mediaBytes: Number(r.media_bytes),
+  }));
+}
+
+export async function adminUserExpenses(userId: string): Promise<AdminExpense[] | string> {
+  const { data, error } = await getSupabase().rpc("admin_user_expenses", { target: userId });
+  if (error) return error.message;
+  return (data as Record<string, string | number>[]).map((r) => ({
+    id: String(r.id),
+    description: String(r.description),
+    amount: Number(r.amount),
+    category: getCategory(String(r.category)).id,
+    date: String(r.spent_on),
+  }));
+}
+
+/** Returns an error message, or null on success. */
+export async function adminSetRole(userId: string, role: Role): Promise<string | null> {
+  const { error } = await getSupabase().rpc("admin_set_role", { target: userId, new_role: role });
+  if (error) return error.message;
+  if (userId === state.userId) setState({ role });
+  return null;
 }
 
 /** Asks the suggest-category edge function (OpenRouter) for a category. */

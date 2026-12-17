@@ -25,6 +25,7 @@ import CategoryBreakdown, { type CategoryTotal } from "./CategoryBreakdown";
 import ExpenseList from "./ExpenseList";
 import AuthForm from "./AuthForm";
 import MediaGallery from "./MediaGallery";
+import AdminPanel, { RoleBadge } from "./AdminPanel";
 
 const noopSubscribe = () => () => {};
 
@@ -75,6 +76,9 @@ function Tracker() {
   const [query, setQuery] = useState("");
   const [deleted, setDeleted] = useState<{ expense: Expense; attachments: Attachment[] } | null>(null);
   const [mediaFor, setMediaFor] = useState<Expense | null>(null);
+  const [view, setView] = useState<"tracker" | "admin">("tracker");
+  const isAdmin = data.role === "admin";
+  const showAdmin = isAdmin && view === "admin";
 
   const mediaCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -180,6 +184,16 @@ function Tracker() {
             <span className="max-w-56 truncate text-zinc-600" title={data.email ?? undefined}>
               {data.email}
             </span>
+            {data.role && <RoleBadge role={data.role} />}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setView(showAdmin ? "tracker" : "admin")}
+                className="rounded-lg border border-violet-300 bg-violet-50 px-3 py-1 font-medium text-violet-800 hover:bg-violet-100"
+              >
+                {showAdmin ? "Back to my tracker" : "Admin panel"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => signOut()}
@@ -206,137 +220,144 @@ function Tracker() {
         </div>
       )}
 
-      {data.expenses.length === 0 && (
-        <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 sm:flex-row sm:items-center">
-          <span>No expenses yet. Add your first one below, or explore with sample data for the last 3 months.</span>
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            disabled={data.data === "loading"}
-            className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
-          >
-            {data.data === "loading" ? "Loading…" : "Load sample data"}
-          </button>
-        </div>
-      )}
-
-      {/* Month navigation */}
-      <nav className="mt-6 flex items-center gap-2" aria-label="Month">
-        <button
-          type="button"
-          onClick={() => setMonth(shiftMonth(month, -1))}
-          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
-          aria-label="Previous month"
-        >
-          ←
-        </button>
-        <h2 className="min-w-44 text-center text-lg font-semibold text-zinc-900">
-          {monthFormatter.format(parseDateKey(month))}
-        </h2>
-        <button
-          type="button"
-          onClick={() => setMonth(shiftMonth(month, 1))}
-          disabled={month >= currentMonth}
-          className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white"
-          aria-label="Next month"
-        >
-          →
-        </button>
-        {month === currentMonth ? (
-          <span className="ml-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-            This month
-          </span>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setMonth(currentMonth)}
-            className="ml-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
-          >
-            ← Back to {shortMonthFormatter.format(parseDateKey(currentMonth))}
-          </button>
-        )}
-      </nav>
-
-      {/* Summary */}
-      <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label={month === currentMonth ? "Spent this month" : `Spent in ${shortMonthFormatter.format(parseDateKey(month))}`}
-          value={format(total)}
-        >
-          {change === null ? (
-            <span className="text-zinc-400">No data for {shortMonthFormatter.format(parseDateKey(prevMonth))}</span>
-          ) : (
-            <span className={change > 0 ? "text-red-600" : "text-emerald-600"}>
-              {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs{" "}
-              {shortMonthFormatter.format(parseDateKey(prevMonth))}
-            </span>
+      {showAdmin ? (
+        <AdminPanel currentUserId={data.userId} />
+      ) : (
+        <>
+          {data.expenses.length === 0 && (
+            <div className="mt-6 flex flex-col items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 sm:flex-row sm:items-center">
+              <span>No expenses yet. Add your first one below, or explore with sample data for the last 3 months.</span>
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                disabled={data.data === "loading"}
+                className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {data.data === "loading" ? "Loading…" : "Load sample data"}
+              </button>
+            </div>
           )}
-        </StatCard>
-        <BudgetCard budget={data.monthlyBudget} spent={total} format={format} />
-        <StatCard label="Daily average" value={format(dailyAvg)}>
-          <span className="text-zinc-500">
-            {monthExpenses.length} {monthExpenses.length === 1 ? "expense" : "expenses"}
-          </span>
-        </StatCard>
-        <StatCard label="Top category" value={top ? top.category.name : "—"}>
-          {top ? (
-            <span className="flex items-center gap-1.5 text-zinc-500">
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: top.category.color }} />
-              {format(top.total)} · {((top.total / total) * 100).toFixed(0)}% of spending
-            </span>
-          ) : (
-            <span className="text-zinc-400">Nothing yet</span>
-          )}
-        </StatCard>
-      </section>
 
-      {/* Main */}
-      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
-        <div className="space-y-6">
-          <Panel title="Add an expense">
-            <ExpenseForm onAdded={handleAdded} />
-          </Panel>
-          <Panel title="Where it went">
-            <CategoryBreakdown
-              totals={categoryTotals}
-              grandTotal={total}
-              format={format}
-              activeFilter={filter}
-              onSelect={setFilter}
-            />
-          </Panel>
-        </div>
-
-        <Panel title="Expenses">
-          <ExpenseList
-            expenses={visible}
-            hasAnyThisMonth={monthExpenses.length > 0}
-            format={format}
-            filter={filter}
-            onFilterChange={setFilter}
-            query={query}
-            onQueryChange={setQuery}
-            onDelete={handleDelete}
-            mediaCounts={mediaCounts}
-            uploadingIds={uploadingIds}
-            onOpenMedia={setMediaFor}
-          />
-        </Panel>
-      </div>
-
-      <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
-        <p>Your expenses, pictures and videos are saved to your account in Supabase.</p>
-        <div className="flex gap-4">
-          <button type="button" onClick={handleLoadSample} className="text-zinc-500 hover:text-zinc-800 hover:underline">
-            Load sample data
-          </button>
-          {data.expenses.length > 0 && (
-            <button type="button" onClick={handleReset} className="text-red-500 hover:underline">
-              Reset all data
+          {/* Month navigation */}
+          <nav className="mt-6 flex items-center gap-2" aria-label="Month">
+            <button
+              type="button"
+              onClick={() => setMonth(shiftMonth(month, -1))}
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50"
+              aria-label="Previous month"
+            >
+              ←
             </button>
-          )}
-        </div>
-      </footer>
+            <h2 className="min-w-44 text-center text-lg font-semibold text-zinc-900">
+              {monthFormatter.format(parseDateKey(month))}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setMonth(shiftMonth(month, 1))}
+              disabled={month >= currentMonth}
+              className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white"
+              aria-label="Next month"
+            >
+              →
+            </button>
+            {month === currentMonth ? (
+              <span className="ml-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                This month
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setMonth(currentMonth)}
+                className="ml-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+              >
+                ← Back to {shortMonthFormatter.format(parseDateKey(currentMonth))}
+              </button>
+            )}
+          </nav>
+
+          {/* Summary */}
+          <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              label={month === currentMonth ? "Spent this month" : `Spent in ${shortMonthFormatter.format(parseDateKey(month))}`}
+              value={format(total)}
+            >
+              {change === null ? (
+                <span className="text-zinc-400">No data for {shortMonthFormatter.format(parseDateKey(prevMonth))}</span>
+              ) : (
+                <span className={change > 0 ? "text-red-600" : "text-emerald-600"}>
+                  {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs{" "}
+                  {shortMonthFormatter.format(parseDateKey(prevMonth))}
+                </span>
+              )}
+            </StatCard>
+            <BudgetCard budget={data.monthlyBudget} spent={total} format={format} />
+            <StatCard label="Daily average" value={format(dailyAvg)}>
+              <span className="text-zinc-500">
+                {monthExpenses.length} {monthExpenses.length === 1 ? "expense" : "expenses"}
+              </span>
+            </StatCard>
+            <StatCard label="Top category" value={top ? top.category.name : "—"}>
+              {top ? (
+                <span className="flex items-center gap-1.5 text-zinc-500">
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: top.category.color }} />
+                  {format(top.total)} · {((top.total / total) * 100).toFixed(0)}% of spending
+                </span>
+              ) : (
+                <span className="text-zinc-400">Nothing yet</span>
+              )}
+            </StatCard>
+          </section>
+
+          {/* Main */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
+            <div className="space-y-6">
+              <Panel title="Add an expense">
+                <ExpenseForm onAdded={handleAdded} />
+              </Panel>
+              <Panel title="Where it went">
+                <CategoryBreakdown
+                  totals={categoryTotals}
+                  grandTotal={total}
+                  format={format}
+                  activeFilter={filter}
+                  onSelect={setFilter}
+                />
+              </Panel>
+            </div>
+
+            <Panel title="Expenses">
+              <ExpenseList
+                expenses={visible}
+                hasAnyThisMonth={monthExpenses.length > 0}
+                format={format}
+                filter={filter}
+                onFilterChange={setFilter}
+                query={query}
+                onQueryChange={setQuery}
+                onDelete={handleDelete}
+                mediaCounts={mediaCounts}
+                uploadingIds={uploadingIds}
+                onOpenMedia={setMediaFor}
+              />
+            </Panel>
+          </div>
+
+          <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
+            <p>Your expenses, pictures and videos are saved to your account in Supabase.</p>
+            <div className="flex gap-4">
+              <button type="button" onClick={handleLoadSample} className="text-zinc-500 hover:text-zinc-800 hover:underline">
+                Load sample data
+              </button>
+              {data.expenses.length > 0 && (
+                <button type="button" onClick={handleReset} className="text-red-500 hover:underline">
+                  Reset all data
+                </button>
+              )}
+            </div>
+          </footer>
+
+        </>
+      )}
 
       {mediaFor && <MediaGallery expense={mediaFor} onClose={() => setMediaFor(null)} />}
 
