@@ -47,7 +47,7 @@ export default function ExpenseList({
   }
 
   const controlClass =
-    "rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
+    "min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none sm:text-sm focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
 
   return (
     <div>
@@ -96,7 +96,7 @@ export default function ExpenseList({
                 {g.items.map((e) => {
                   const cat = getCategory(e.category);
                   return (
-                    <li key={e.id} className="group flex items-center gap-3 px-3 py-2.5">
+                    <li key={e.id} className="group flex items-center gap-2 px-2.5 py-2.5 sm:gap-3 sm:px-3">
                       <span
                         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
                         style={{ backgroundColor: cat.color }}
@@ -105,8 +105,10 @@ export default function ExpenseList({
                         {cat.name.charAt(0)}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-zinc-900">{e.description}</p>
-                        <p className="text-xs text-zinc-500">{cat.name}</p>
+                        <p className="line-clamp-2 break-words text-sm font-medium leading-snug text-zinc-900 sm:truncate">
+                          {e.description}
+                        </p>
+                        <p className="truncate text-xs text-zinc-500">{cat.name}</p>
                       </div>
                       <MediaButton
                         count={mediaCounts[e.id] ?? 0}
@@ -121,7 +123,7 @@ export default function ExpenseList({
                         type="button"
                         onClick={() => onDelete(e)}
                         aria-label={`Delete ${e.description}`}
-                        className="shrink-0 rounded-md p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                        className="-mr-1 shrink-0 rounded-md p-1.5 text-zinc-400 transition hover:bg-red-50 hover:text-red-600 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                       >
                         <svg viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4" aria-hidden>
                           <path

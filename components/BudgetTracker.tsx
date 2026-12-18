@@ -176,12 +176,12 @@ function Tracker() {
       {/* Header */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-zinc-900">Budget Tracker</h1>
-          <p className="mt-1 text-zinc-500">Where your money goes: what you spent, how much, on what.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900 sm:text-3xl">Budget Tracker</h1>
+          <p className="mt-1 text-sm text-zinc-500 sm:text-base">Where your money goes: what you spent, how much, on what.</p>
         </div>
-        <div className="flex flex-col items-start gap-2 sm:items-end">
-          <div className="flex items-center gap-3 text-sm">
-            <span className="max-w-56 truncate text-zinc-600" title={data.email ?? undefined}>
+        <div className="flex w-full flex-col items-start gap-2 sm:w-auto sm:items-end">
+          <div className="flex w-full flex-wrap items-center gap-2 text-sm sm:w-auto sm:justify-end sm:gap-3">
+            <span className="min-w-0 max-w-full truncate text-zinc-600 sm:max-w-56" title={data.email ?? undefined}>
               {data.email}
             </span>
             {data.role && <RoleBadge role={data.role} />}
@@ -189,7 +189,7 @@ function Tracker() {
               <button
                 type="button"
                 onClick={() => setView(showAdmin ? "tracker" : "admin")}
-                className="rounded-lg border border-violet-300 bg-violet-50 px-3 py-1 font-medium text-violet-800 hover:bg-violet-100"
+                className="whitespace-nowrap rounded-lg border border-violet-300 bg-violet-50 px-3 py-1 font-medium text-violet-800 hover:bg-violet-100"
               >
                 {showAdmin ? "Back to my tracker" : "Admin panel"}
               </button>
@@ -197,7 +197,7 @@ function Tracker() {
             <button
               type="button"
               onClick={() => signOut()}
-              className="rounded-lg border border-zinc-300 bg-white px-3 py-1 text-zinc-700 hover:bg-zinc-50"
+              className="ml-auto whitespace-nowrap rounded-lg border sm:ml-0 border-zinc-300 bg-white px-3 py-1 text-zinc-700 hover:bg-zinc-50"
             >
               Sign out
             </button>
@@ -239,7 +239,7 @@ function Tracker() {
           )}
 
           {/* Month navigation */}
-          <nav className="mt-6 flex items-center gap-2" aria-label="Month">
+          <nav className="mt-6 flex flex-wrap items-center gap-2" aria-label="Month">
             <button
               type="button"
               onClick={() => setMonth(shiftMonth(month, -1))}
@@ -248,7 +248,7 @@ function Tracker() {
             >
               ←
             </button>
-            <h2 className="min-w-44 text-center text-lg font-semibold text-zinc-900">
+            <h2 className="min-w-36 text-center text-lg font-semibold text-zinc-900 sm:min-w-44">
               {monthFormatter.format(parseDateKey(month))}
             </h2>
             <button
@@ -261,14 +261,14 @@ function Tracker() {
               →
             </button>
             {month === currentMonth ? (
-              <span className="ml-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+              <span className="ml-1 whitespace-nowrap rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
                 This month
               </span>
             ) : (
               <button
                 type="button"
                 onClick={() => setMonth(currentMonth)}
-                className="ml-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
+                className="ml-1 whitespace-nowrap rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-sm font-medium text-emerald-800 hover:bg-emerald-100"
               >
                 ← Back to {shortMonthFormatter.format(parseDateKey(currentMonth))}
               </button>
@@ -276,7 +276,7 @@ function Tracker() {
           </nav>
 
           {/* Summary */}
-          <section className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
             <StatCard
               label={month === currentMonth ? "Spent this month" : `Spent in ${shortMonthFormatter.format(parseDateKey(month))}`}
               value={format(total)}
@@ -298,9 +298,11 @@ function Tracker() {
             </StatCard>
             <StatCard label="Top category" value={top ? top.category.name : "—"}>
               {top ? (
-                <span className="flex items-center gap-1.5 text-zinc-500">
-                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: top.category.color }} />
-                  {format(top.total)} · {((top.total / total) * 100).toFixed(0)}% of spending
+                <span className="flex min-w-0 items-center gap-1.5 text-zinc-500">
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: top.category.color }} />
+                  <span className="truncate">
+                    {format(top.total)} · {((top.total / total) * 100).toFixed(0)}%
+                  </span>
                 </span>
               ) : (
                 <span className="text-zinc-400">Nothing yet</span>
@@ -309,8 +311,8 @@ function Tracker() {
           </section>
 
           {/* Main */}
-          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,380px)_1fr]">
-            <div className="space-y-6">
+          <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-6">
               <Panel title="Add an expense">
                 <ExpenseForm onAdded={handleAdded} />
               </Panel>
@@ -386,7 +388,7 @@ function Tracker() {
 
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+    <section className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
       <h3 className="mb-4 text-sm font-semibold text-zinc-900">{title}</h3>
       {children}
     </section>
@@ -395,9 +397,9 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 
 function StatCard({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">{label}</p>
-      <p className="mt-2 truncate text-2xl font-bold tabular-nums text-zinc-900">{value}</p>
+    <div className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+      <p className="truncate text-[11px] font-medium uppercase tracking-wide text-zinc-500 sm:text-xs">{label}</p>
+      <p className="mt-2 truncate text-lg font-bold tabular-nums text-zinc-900 sm:text-2xl">{value}</p>
       <div className="mt-2 text-xs">{children}</div>
     </div>
   );
@@ -429,7 +431,7 @@ function BudgetCard({
 
   if (editing) {
     return (
-      <form onSubmit={save} className="rounded-2xl border border-emerald-300 bg-white p-5 shadow-sm">
+      <form onSubmit={save} className="min-w-0 rounded-2xl border border-emerald-300 bg-white p-4 shadow-sm sm:p-5">
         <label htmlFor="budget" className="text-xs font-medium uppercase tracking-wide text-zinc-500">
           Monthly budget
         </label>
@@ -442,7 +444,7 @@ function BudgetCard({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="e.g. 750"
-          className="mt-2 w-full rounded-lg border border-zinc-300 px-3 py-1.5 text-lg tabular-nums text-zinc-900 outline-none focus:border-emerald-500"
+          className="mt-2 w-full min-w-0 rounded-lg border border-zinc-300 px-3 py-1.5 text-lg tabular-nums text-zinc-900 outline-none focus:border-emerald-500"
         />
         <div className="mt-2 flex gap-3 text-xs">
           <button type="submit" className="font-semibold text-emerald-700 hover:underline">
@@ -473,7 +475,7 @@ function BudgetCard({
       <button
         type="button"
         onClick={startEdit}
-        className="flex flex-col items-start rounded-2xl border border-dashed border-zinc-300 bg-white p-5 text-left transition hover:border-emerald-400 hover:bg-emerald-50/40"
+        className="flex min-w-0 flex-col items-start rounded-2xl border border-dashed border-zinc-300 bg-white p-4 text-left sm:p-5 transition hover:border-emerald-400 hover:bg-emerald-50/40"
       >
         <span className="text-xs font-medium uppercase tracking-wide text-zinc-500">Monthly budget</span>
         <span className="mt-2 text-lg font-semibold text-emerald-700">+ Set a budget</span>
@@ -488,22 +490,22 @@ function BudgetCard({
   const barColor = over ? "bg-red-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500";
 
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <div className="flex items-start justify-between">
-        <p className="text-xs font-medium uppercase tracking-wide text-zinc-500">
+    <div className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="truncate text-[11px] font-medium uppercase tracking-wide text-zinc-500 sm:text-xs">
           {over ? "Over budget" : "Left to spend"}
         </p>
         <button type="button" onClick={startEdit} className="text-xs text-zinc-400 hover:text-zinc-700">
           Edit
         </button>
       </div>
-      <p className={`mt-2 truncate text-2xl font-bold tabular-nums ${over ? "text-red-600" : "text-zinc-900"}`}>
+      <p className={`mt-2 truncate text-lg font-bold tabular-nums sm:text-2xl ${over ? "text-red-600" : "text-zinc-900"}`}>
         {format(Math.abs(remaining))}
       </p>
       <div className="mt-2 h-1.5 w-full rounded-full bg-zinc-100">
         <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
       </div>
-      <p className="mt-1.5 text-xs text-zinc-500">
+      <p className="mt-1.5 truncate text-xs text-zinc-500">
         {((spent / budget) * 100).toFixed(0)}% of {format(budget)}
       </p>
     </div>

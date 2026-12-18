@@ -51,7 +51,7 @@ export default function CategoryBreakdown({ totals, grandTotal, format, activeFi
                       style={{ backgroundColor: category.color }}
                     />
                     <span className="truncate font-medium text-zinc-800">{category.name}</span>
-                    <span className="text-xs text-zinc-400">
+                    <span className="hidden whitespace-nowrap text-xs text-zinc-400 sm:inline">
                       {count} {count === 1 ? "item" : "items"}
                     </span>
                   </span>

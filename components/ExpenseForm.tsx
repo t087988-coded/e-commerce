@@ -70,7 +70,7 @@ export default function ExpenseForm({ onAdded }: Props) {
   }
 
   const inputClass =
-    "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
+    "w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none sm:text-sm transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3" noValidate>
@@ -88,7 +88,7 @@ export default function ExpenseForm({ onAdded }: Props) {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3">
         <div>
           <label htmlFor="amount" className="mb-1 block text-xs font-medium text-zinc-600">
             How much ({CURRENCY})
@@ -111,7 +111,7 @@ export default function ExpenseForm({ onAdded }: Props) {
           </label>
           <input
             id="date"
-            className={inputClass}
+            className={`${inputClass} appearance-none`}
             type="date"
             value={date}
             max={toDateKey(new Date())}

@@ -35,7 +35,7 @@ export default function AuthForm() {
   }
 
   const inputClass =
-    "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
+    "w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none sm:text-sm transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20";
 
   return (
     <main className="flex flex-1 items-center justify-center px-4 py-12">
