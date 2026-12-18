@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { generateSampleExpenses } from "./sampleData";
+import { generateSampleExpenses, generateSampleIncomes } from "./sampleData";
 import { getSupabase } from "./supabase";
 
 /* ---------- Types & constants ---------- */
@@ -43,6 +43,33 @@ export type Expense = {
   createdAt: number;
 };
 
+
+/* ---------- Income ---------- */
+
+export const INCOME_SOURCES = [
+  { id: "salary", name: "Salary & allowances", color: "#059669" },
+  { id: "property", name: "Property", color: "#0d9488" },
+  { id: "bonus", name: "Bonus & gifts", color: "#d97706" },
+  { id: "investments", name: "Stocks & crypto", color: "#7c3aed" },
+  { id: "other", name: "Other income", color: "#71717a" },
+] as const;
+
+export type IncomeSourceId = (typeof INCOME_SOURCES)[number]["id"];
+export type IncomeSource = (typeof INCOME_SOURCES)[number];
+
+export function getIncomeSource(id: string): IncomeSource {
+  return INCOME_SOURCES.find((s) => s.id === id) ?? INCOME_SOURCES[INCOME_SOURCES.length - 1];
+}
+
+export type Income = {
+  id: string;
+  description: string;
+  amount: number;
+  source: IncomeSourceId;
+  /** Local calendar date, YYYY-MM-DD */
+  date: string;
+  createdAt: number;
+};
 
 /* ---------- Date helpers (local time, no timezone drift) ---------- */
 
@@ -150,6 +177,7 @@ export type AppState = {
   /** Whether the signed-in user's data has been fetched. */
   data: "idle" | "loading" | "ready";
   expenses: Expense[];
+  incomes: Income[];
   /** Monthly spending limit; null when not set */
   monthlyBudget: number | null;
   attachments: Attachment[];
@@ -167,6 +195,7 @@ const SIGNED_OUT: AppState = {
   role: null,
   data: "idle",
   expenses: [],
+  incomes: [],
   monthlyBudget: null,
   attachments: [],
   uploads: [],
@@ -258,6 +287,37 @@ function attachmentToRow(a: Attachment) {
   };
 }
 
+type IncomeRow = {
+  id: string;
+  description: string;
+  amount: number | string;
+  source: string;
+  received_on: string;
+  created_at: string;
+};
+
+function incomeFromRow(r: IncomeRow): Income {
+  return {
+    id: r.id,
+    description: r.description,
+    amount: Number(r.amount),
+    source: getIncomeSource(r.source).id,
+    date: r.received_on,
+    createdAt: Date.parse(r.created_at),
+  };
+}
+
+function incomeToRow(i: Income) {
+  return {
+    id: i.id,
+    description: i.description,
+    amount: i.amount,
+    source: i.source,
+    received_on: i.date,
+    created_at: new Date(i.createdAt).toISOString(),
+  };
+}
+
 const PAGE = 1000;
 
 async function loadUserData(userId: string) {
@@ -290,6 +350,19 @@ async function loadUserData(userId: string) {
     if (data.length < PAGE) break;
   }
 
+  const incomeRows: IncomeRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb
+      .from("incomes")
+      .select("id, description, amount, source, received_on, created_at")
+      .order("received_on", { ascending: false })
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) return fail("Could not load your income", error);
+    incomeRows.push(...(data as IncomeRow[]));
+    if (data.length < PAGE) break;
+  }
+
   const { data: budget, error } = await sb.from("budgets").select("monthly_budget").maybeSingle();
   if (error) return fail("Could not load your budget", error);
 
@@ -306,6 +379,7 @@ async function loadUserData(userId: string) {
     data: "ready",
     role: profile?.role === "admin" ? "admin" : "customer",
     expenses: rows.map(fromRow),
+    incomes: incomeRows.map(incomeFromRow),
     attachments: attachmentRows.map(attachmentFromRow),
     monthlyBudget: budget?.monthly_budget != null ? Number(budget.monthly_budget) : null,
   });
@@ -455,6 +529,44 @@ export async function deleteExpense(id: string): Promise<Attachment[] | null> {
     return null;
   }
   return removedAttachments;
+}
+
+/** Saves new income. Resolves to true on success. */
+export async function addIncome(input: Omit<Income, "id" | "createdAt">): Promise<boolean> {
+  const income: Income = { ...input, id: newId(), createdAt: Date.now() };
+  setState((s) => ({ incomes: [...s.incomes, income] }));
+  const { error } = await getSupabase().from("incomes").insert(incomeToRow(income));
+  if (error) {
+    setState((s) => ({ incomes: s.incomes.filter((i) => i.id !== income.id) }));
+    fail("Could not save the income", error);
+    return false;
+  }
+  return true;
+}
+
+/** Deletes income. Resolves to the removed entry (for undo), or null if it failed. */
+export async function deleteIncome(id: string): Promise<Income | null> {
+  const removed = state.incomes.find((i) => i.id === id);
+  if (!removed) return null;
+  setState((s) => ({ incomes: s.incomes.filter((i) => i.id !== id) }));
+  const { error } = await getSupabase().from("incomes").delete().eq("id", id);
+  if (error) {
+    setState((s) => ({ incomes: [...s.incomes, removed] }));
+    fail("Could not delete the income", error);
+    return null;
+  }
+  return removed;
+}
+
+/** Undo an income delete. */
+export async function restoreIncome(income: Income) {
+  if (state.incomes.some((i) => i.id === income.id)) return;
+  setState((s) => ({ incomes: [...s.incomes, income] }));
+  const { error } = await getSupabase().from("incomes").insert(incomeToRow(income));
+  if (error) {
+    setState((s) => ({ incomes: s.incomes.filter((i) => i.id !== income.id) }));
+    fail("Could not restore the income", error);
+  }
 }
 
 /** Permanently removes files from the media bucket. */
@@ -658,22 +770,23 @@ export async function setMonthlyBudget(amount: number | null) {
   }
 }
 
-/** Delete all of the signed-in user's expenses, pictures, videos and budget. */
+/** Delete all of the signed-in user's expenses, income, pictures, videos and budget. */
 export async function clearAllData() {
   const userId = state.userId;
   if (!userId) return;
   const sb = getSupabase();
   const paths = state.attachments.map((a) => a.path);
-  const [a, b] = await Promise.all([
+  const [a, b, c] = await Promise.all([
     sb.from("expenses").delete().eq("user_id", userId),
     sb.from("budgets").delete().eq("user_id", userId),
+    sb.from("incomes").delete().eq("user_id", userId),
   ]);
-  if (a.error || b.error) fail("Could not reset your data", a.error ?? b.error);
+  if (a.error || b.error || c.error) fail("Could not reset your data", a.error ?? b.error ?? c.error);
   else await purgeFiles(paths);
   await loadUserData(userId);
 }
 
-/** Replace the user's expenses, files and budget with sample data for this month and the two before it. */
+/** Replace the user's expenses, income, files and budget with sample data for this month and the two before it. */
 export async function loadSampleData() {
   const userId = state.userId;
   if (!userId) return;
@@ -690,6 +803,13 @@ export async function loadSampleData() {
   const rows = generateSampleExpenses().map((e) => toRow({ ...e, id: newId() }));
   const ins = await sb.from("expenses").insert(rows);
   if (ins.error) fail("Could not add sample expenses", ins.error);
+  const delInc = await sb.from("incomes").delete().eq("user_id", userId);
+  if (delInc.error) fail("Could not clear old income", delInc.error);
+  else {
+    const incRows = generateSampleIncomes().map((i) => incomeToRow({ ...i, id: newId() }));
+    const insInc = await sb.from("incomes").insert(incRows);
+    if (insInc.error) fail("Could not add sample income", insInc.error);
+  }
   const bud = await sb
     .from("budgets")
     .upsert({ user_id: userId, monthly_budget: 750, updated_at: new Date().toISOString() });

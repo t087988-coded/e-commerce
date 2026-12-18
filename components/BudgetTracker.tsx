@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } fr
 import {
   clearAllData,
   deleteExpense,
+  deleteIncome,
   dismissError,
   getCategory,
   loadSampleData,
@@ -11,6 +12,7 @@ import {
   parseDateKey,
   purgeFiles,
   restoreExpense,
+  restoreIncome,
   setMonthlyBudget,
   shiftMonth,
   signOut,
@@ -19,10 +21,13 @@ import {
   type Attachment,
   type CategoryId,
   type Expense,
+  type Income,
 } from "@/lib/budget";
 import ExpenseForm from "./ExpenseForm";
 import CategoryBreakdown, { type CategoryTotal } from "./CategoryBreakdown";
 import ExpenseList from "./ExpenseList";
+import IncomeForm from "./IncomeForm";
+import IncomeList from "./IncomeList";
 import AuthForm from "./AuthForm";
 import MediaGallery from "./MediaGallery";
 import AdminPanel, { RoleBadge } from "./AdminPanel";
@@ -77,6 +82,8 @@ function Tracker() {
   const [deleted, setDeleted] = useState<{ expense: Expense; attachments: Attachment[] } | null>(null);
   const [mediaFor, setMediaFor] = useState<Expense | null>(null);
   const [view, setView] = useState<"tracker" | "admin">("tracker");
+  const [addKind, setAddKind] = useState<"expense" | "income">("expense");
+  const [deletedIncome, setDeletedIncome] = useState<Income | null>(null);
   const isAdmin = data.role === "admin";
   const showAdmin = isAdmin && view === "admin";
 
@@ -98,6 +105,10 @@ function Tracker() {
   );
 
   const total = monthExpenses.reduce((s, e) => s + e.amount, 0);
+
+  const monthIncomes = useMemo(() => data.incomes.filter((i) => i.date.startsWith(month)), [data.incomes, month]);
+  const incomeTotal = monthIncomes.reduce((s, i) => s + i.amount, 0);
+  const leftOver = incomeTotal - total;
 
   const categoryTotals: CategoryTotal[] = useMemo(() => {
     const map = new Map<string, CategoryTotal>();
@@ -135,10 +146,23 @@ function Tracker() {
     return () => clearTimeout(t);
   }, [deleted]);
 
+  useEffect(() => {
+    if (!deletedIncome) return;
+    const t = setTimeout(() => setDeletedIncome(null), 6000);
+    return () => clearTimeout(t);
+  }, [deletedIncome]);
+
+  async function handleDeleteIncome(i: Income) {
+    setDeleted(null);
+    const removed = await deleteIncome(i.id);
+    if (removed) setDeletedIncome(removed);
+  }
+
   async function handleDelete(e: Expense) {
     // A new delete ends the previous undo window early.
     if (deleted && deleted.attachments.length > 0) void purgeFiles(deleted.attachments.map((a) => a.path));
     setDeleted(null);
+    setDeletedIncome(null);
     const attachments = await deleteExpense(e.id);
     if (attachments) setDeleted({ expense: e, attachments });
   }
@@ -150,8 +174,8 @@ function Tracker() {
 
   function handleLoadSample() {
     if (
-      data.expenses.length === 0 ||
-      window.confirm("Replace your expenses, pictures, videos and budget with sample data for the last 3 months? This cannot be undone.")
+      (data.expenses.length === 0 && data.incomes.length === 0) ||
+      window.confirm("Replace your expenses, income, pictures, videos and budget with sample data for the last 3 months? This cannot be undone.")
     ) {
       loadSampleData();
       setDeleted(null);
@@ -160,16 +184,16 @@ function Tracker() {
   }
 
   function handleReset() {
-    if (window.confirm("Delete all your expenses, pictures, videos and your budget from your account? This cannot be undone.")) {
+    if (window.confirm("Delete all your expenses, income, pictures, videos and your budget from your account? This cannot be undone.")) {
       clearAllData();
       setDeleted(null);
+      setDeletedIncome(null);
       setFilter("all");
       setQuery("");
     }
   }
 
   const change = prevTotal > 0 ? ((total - prevTotal) / prevTotal) * 100 : null;
-  const top = categoryTotals[0];
 
   return (
     <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-6">
@@ -277,45 +301,63 @@ function Tracker() {
 
           {/* Summary */}
           <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <StatCard label={month === currentMonth ? "Income this month" : `Income in ${shortMonthFormatter.format(parseDateKey(month))}`} value={format(incomeTotal)}>
+              <span className="text-zinc-500">
+                {monthIncomes.length === 0
+                  ? "Nothing added yet"
+                  : `${monthIncomes.length} ${monthIncomes.length === 1 ? "payment" : "payments"}`}
+              </span>
+            </StatCard>
             <StatCard
               label={month === currentMonth ? "Spent this month" : `Spent in ${shortMonthFormatter.format(parseDateKey(month))}`}
               value={format(total)}
             >
-              {change === null ? (
-                <span className="text-zinc-400">No data for {shortMonthFormatter.format(parseDateKey(prevMonth))}</span>
-              ) : (
-                <span className={change > 0 ? "text-red-600" : "text-emerald-600"}>
-                  {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs{" "}
-                  {shortMonthFormatter.format(parseDateKey(prevMonth))}
-                </span>
-              )}
+              <span className="block truncate">
+                {change === null ? (
+                  <span className="text-zinc-400">No data for {shortMonthFormatter.format(parseDateKey(prevMonth))}</span>
+                ) : (
+                  <span className={change > 0 ? "text-red-600" : "text-emerald-600"}>
+                    {change > 0 ? "▲" : "▼"} {Math.abs(change).toFixed(0)}% vs{" "}
+                    {shortMonthFormatter.format(parseDateKey(prevMonth))}
+                  </span>
+                )}
+              </span>
+              <span className="mt-0.5 block truncate text-zinc-500">{format(dailyAvg)} a day</span>
             </StatCard>
-            <BudgetCard budget={data.monthlyBudget} spent={total} format={format} />
-            <StatCard label="Daily average" value={format(dailyAvg)}>
+            <StatCard label={leftOver < 0 ? "Overspent" : "Left over"} value={format(Math.abs(leftOver))} tone={leftOver < 0 ? "bad" : incomeTotal > 0 ? "good" : undefined}>
               <span className="text-zinc-500">
-                {monthExpenses.length} {monthExpenses.length === 1 ? "expense" : "expenses"}
+                {incomeTotal > 0
+                  ? leftOver < 0
+                    ? "Spent more than came in"
+                    : `${((leftOver / incomeTotal) * 100).toFixed(0)}% of income saved`
+                  : "Add income to see this"}
               </span>
             </StatCard>
-            <StatCard label="Top category" value={top ? top.category.name : "—"}>
-              {top ? (
-                <span className="flex min-w-0 items-center gap-1.5 text-zinc-500">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: top.category.color }} />
-                  <span className="truncate">
-                    {format(top.total)} · {((top.total / total) * 100).toFixed(0)}%
-                  </span>
-                </span>
-              ) : (
-                <span className="text-zinc-400">Nothing yet</span>
-              )}
-            </StatCard>
+            <BudgetCard budget={data.monthlyBudget} spent={total} format={format} />
           </section>
 
           {/* Main */}
           <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
             <div className="min-w-0 space-y-6">
-              <Panel title="Add an expense">
-                <ExpenseForm onAdded={handleAdded} />
-              </Panel>
+              <section className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+                <div className="mb-4 grid grid-cols-2 rounded-lg bg-zinc-100 p-1 text-sm font-medium" role="tablist" aria-label="What to add">
+                  {(["expense", "income"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      role="tab"
+                      aria-selected={addKind === k}
+                      onClick={() => setAddKind(k)}
+                      className={`rounded-md py-1.5 transition ${
+                        addKind === k ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500 hover:text-zinc-800"
+                      }`}
+                    >
+                      {k === "expense" ? "Add expense" : "Add income"}
+                    </button>
+                  ))}
+                </div>
+                {addKind === "expense" ? <ExpenseForm onAdded={handleAdded} /> : <IncomeForm onAdded={handleAdded} />}
+              </section>
               <Panel title="Where it went">
                 <CategoryBreakdown
                   totals={categoryTotals}
@@ -324,6 +366,9 @@ function Tracker() {
                   activeFilter={filter}
                   onSelect={setFilter}
                 />
+              </Panel>
+              <Panel title="Income">
+                <IncomeList incomes={monthIncomes} format={format} onDelete={handleDeleteIncome} />
               </Panel>
             </div>
 
@@ -345,12 +390,12 @@ function Tracker() {
           </div>
 
           <footer className="mt-10 flex flex-col items-center justify-between gap-2 border-t border-zinc-200 pt-6 text-xs text-zinc-400 sm:flex-row">
-            <p>Your expenses, pictures and videos are saved to your account in Supabase.</p>
+            <p>Your expenses, income, pictures and videos are saved to your account in Supabase.</p>
             <div className="flex gap-4">
               <button type="button" onClick={handleLoadSample} className="text-zinc-500 hover:text-zinc-800 hover:underline">
                 Load sample data
               </button>
-              {data.expenses.length > 0 && (
+              {(data.expenses.length > 0 || data.incomes.length > 0) && (
                 <button type="button" onClick={handleReset} className="text-red-500 hover:underline">
                   Reset all data
                 </button>
@@ -362,6 +407,25 @@ function Tracker() {
       )}
 
       {mediaFor && <MediaGallery expense={mediaFor} onClose={() => setMediaFor(null)} />}
+
+      {deletedIncome && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-4 rounded-xl bg-zinc-900 px-4 py-3 text-sm text-white shadow-lg"
+        >
+          <span className="max-w-60 truncate">Deleted income “{deletedIncome.description}”</span>
+          <button
+            type="button"
+            onClick={() => {
+              restoreIncome(deletedIncome);
+              setDeletedIncome(null);
+            }}
+            className="font-semibold text-emerald-400 hover:text-emerald-300"
+          >
+            Undo
+          </button>
+        </div>
+      )}
 
       {/* Undo toast */}
       {deleted && (
@@ -395,11 +459,27 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-function StatCard({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
+function StatCard({
+  label,
+  value,
+  tone,
+  children,
+}: {
+  label: string;
+  value: string;
+  tone?: "good" | "bad";
+  children?: React.ReactNode;
+}) {
   return (
     <div className="min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
       <p className="truncate text-[11px] font-medium uppercase tracking-wide text-zinc-500 sm:text-xs">{label}</p>
-      <p className="mt-2 truncate text-lg font-bold tabular-nums text-zinc-900 sm:text-2xl">{value}</p>
+      <p
+        className={`mt-2 truncate text-base font-bold tabular-nums tracking-tight sm:text-2xl sm:tracking-normal ${
+          tone === "good" ? "text-emerald-700" : tone === "bad" ? "text-red-600" : "text-zinc-900"
+        }`}
+      >
+        {value}
+      </p>
       <div className="mt-2 text-xs">{children}</div>
     </div>
   );
@@ -499,7 +579,7 @@ function BudgetCard({
           Edit
         </button>
       </div>
-      <p className={`mt-2 truncate text-lg font-bold tabular-nums sm:text-2xl ${over ? "text-red-600" : "text-zinc-900"}`}>
+      <p className={`mt-2 truncate text-base font-bold tabular-nums tracking-tight sm:text-2xl sm:tracking-normal ${over ? "text-red-600" : "text-zinc-900"}`}>
         {format(Math.abs(remaining))}
       </p>
       <div className="mt-2 h-1.5 w-full rounded-full bg-zinc-100">

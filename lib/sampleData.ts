@@ -1,4 +1,4 @@
-import { toDateKey, type CategoryId, type Expense } from "./budget";
+import { toDateKey, type CategoryId, type Expense, type Income, type IncomeSourceId } from "./budget";
 
 type Template = [day: number, description: string, category: CategoryId, amount: number];
 
@@ -79,5 +79,26 @@ export function generateSampleExpenses(today = new Date()): Omit<Expense, "id">[
     });
   }
 
+  return out;
+}
+
+/** Income for this month (up to today) and the two months before it. */
+export function generateSampleIncomes(today = new Date()): Omit<Income, "id">[] {
+  const todayKey = toDateKey(today);
+  const out: Omit<Income, "id">[] = [];
+  const templates: [day: number, description: string, source: IncomeSourceId, amount: number][] = [
+    [1, "Monthly salary", "salary", 1250],
+    [15, "Freelance project", "other", 180],
+  ];
+  for (let monthsAgo = 2; monthsAgo >= 0; monthsAgo--) {
+    const first = new Date(today.getFullYear(), today.getMonth() - monthsAgo, 1);
+    templates.forEach(([day, description, source, amount], i) => {
+      if (monthsAgo === 0 && source === "other") return;
+      const date = new Date(first.getFullYear(), first.getMonth(), day, 12);
+      const dateKey = toDateKey(date);
+      if (dateKey > todayKey) return;
+      out.push({ description, source, amount, date: dateKey, createdAt: date.getTime() + i });
+    });
+  }
   return out;
 }
