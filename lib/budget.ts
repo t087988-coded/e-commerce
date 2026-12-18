@@ -17,6 +17,7 @@ export const CATEGORIES = [
   { id: "education", name: "Education", color: "#14b8a6" },
   { id: "travel", name: "Travel", color: "#06b6d4" },
   { id: "wife", name: "Wife", color: "#d946ef" },
+  { id: "loans", name: "Loans", color: "#64748b" },
   { id: "other", name: "Other", color: "#71717a" },
 ] as const;
 
