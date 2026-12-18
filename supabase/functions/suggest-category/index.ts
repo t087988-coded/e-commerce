@@ -14,6 +14,7 @@ const CATEGORIES = [
   "entertainment",
   "education",
   "travel",
+  "wife",
   "other",
 ];
 
