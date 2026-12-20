@@ -9,7 +9,7 @@ This is an npm workspaces monorepo. Both apps share one core package, so busines
 ```
 apps/
   web/        Next.js 16 (App Router, Tailwind) — deployed to Vercel
-  mobile/     Expo SDK 58 (Expo Router, React Native) — iOS, Android
+  mobile/     Expo SDK 58 (Expo Router, React Native) — iOS, Android, web
 packages/
   core/       @budget/core — shared by both apps
 supabase/     migrations and the suggest-category edge function
@@ -55,7 +55,7 @@ Run the apps from the repo root:
 
 ```bash
 npm run dev        # web at http://localhost:3000
-npm run mobile     # Expo dev server; press i / a, or scan the QR code with Expo Go
+npm run mobile     # Expo dev server: scan the QR code with Expo Go, or press w (web), i (iOS), a (Android)
 ```
 
 Checks:
