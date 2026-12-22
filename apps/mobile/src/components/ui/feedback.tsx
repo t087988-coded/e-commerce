@@ -109,11 +109,15 @@ export function ColorDot({ color, size = 10 }: { color: string; size?: number })
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: color }} />;
 }
 
-export function Badge({ tone, children }: { tone: "violet" | "zinc" | "emerald"; children: ReactNode }) {
+export type BadgeTone = "violet" | "zinc" | "emerald" | "amber" | "red";
+
+export function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
   const t = {
     violet: { bg: colors.violetSoft, fg: colors.violet },
     zinc: { bg: colors.track, fg: colors.label },
     emerald: { bg: "#d1fae5", fg: "#065f46" },
+    amber: { bg: "#fef3c7", fg: "#92400e" },
+    red: { bg: "#fee2e2", fg: "#b91c1c" },
   }[tone];
   return (
     <View style={[styles.badge, { backgroundColor: t.bg }]}>

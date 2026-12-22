@@ -15,6 +15,7 @@ import {
 } from "@budget/core";
 import AuthForm from "@/components/auth/AuthForm";
 import AdminPanel from "@/components/admin/AdminPanel";
+import ConsultationsView from "@/components/consultations/ConsultationsView";
 import CategoryBreakdown from "@/components/expenses/CategoryBreakdown";
 import ExpenseForm from "@/components/expenses/ExpenseForm";
 import ExpenseList from "@/components/expenses/ExpenseList";
@@ -65,6 +66,8 @@ function LoadingShell() {
   );
 }
 
+type View = "tracker" | "admin" | "consultations";
+
 const ADD_KINDS = [
   { value: "expense", label: "Add expense" },
   { value: "income", label: "Add income" },
@@ -76,11 +79,15 @@ function Tracker() {
   const filters = useExpenseFilters();
   const { summary, dayGroups, mediaCounts, uploadingIds } = useMonthData(nav.month, filters.filter, filters.query);
   const undo = useUndoableDelete();
-  const [view, setView] = useState<"tracker" | "admin">("tracker");
+  // "/?view=consultations" opens the bookings (Tap sends people back there after paying).
+  const [view, setView] = useState<View>(() =>
+    new URLSearchParams(window.location.search).get("view") === "consultations" ? "consultations" : "tracker",
+  );
   const [addKind, setAddKind] = useState<"expense" | "income">("expense");
   const [mediaFor, setMediaFor] = useState<Expense | null>(null);
 
   const showAdmin = app.role === "admin" && view === "admin";
+  const showConsultations = view === "consultations";
   const hasData = app.expenses.length > 0 || app.incomes.length > 0;
 
   function handleLoadSample() {
@@ -107,8 +114,8 @@ function Tracker() {
       <TrackerHeader
         email={app.email}
         role={app.role}
-        showingAdmin={showAdmin}
-        onToggleAdmin={() => setView(showAdmin ? "tracker" : "admin")}
+        view={showAdmin ? "admin" : view}
+        onViewChange={setView}
       />
 
       {app.error && (
@@ -127,6 +134,8 @@ function Tracker() {
 
       {showAdmin ? (
         <AdminPanel currentUserId={app.userId} />
+      ) : showConsultations ? (
+        <ConsultationsView currentUserId={app.userId} isAdmin={app.role === "admin"} />
       ) : (
         <>
           {app.expenses.length === 0 && (

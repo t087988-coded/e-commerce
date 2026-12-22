@@ -67,6 +67,27 @@ npm test           # core unit tests
 npm run build      # production build of the web app
 ```
 
+## Paid consultations (Tap Payments)
+
+Customers can book a paid money-coaching session ("Book a money coach" on the web, the calendar icon in the app).
+
+1. **Pay button → hosted checkout → return.** The app creates a booking (service, time, notes only). The `booking-checkout` edge function creates a Tap charge (`src_all`: KNET and cards) and returns Tap's hosted page URL. Tap sends the customer back to `/payment/return`, which shows no result on purpose.
+2. **The webhook decides.** Tap POSTs to the `tap-webhook` edge function. It checks the `hashstring` HMAC signature, fetches the charge again from Tap with the secret key, and only then sets the booking to `paid`. Returning from checkout also asks the server to re-check with Tap, in case the webhook is late.
+3. **`payment_status` is locked at the column level.** Signed-in users have no `UPDATE` privilege on `bookings`, and `INSERT` only on `service_id`, `starts_at` and `notes`. A trigger fills in the price from `consultation_services`. Only the edge functions (service role) write payment columns.
+4. **Bad weather.**
+   - Declined card: the booking becomes `failed` and "Try again" starts a new attempt.
+   - Abandoned checkout: the slot is held for 35 minutes and Tap's page expires after 30, so the booking then shows "Checkout expired".
+   - Double-tap: the UI ignores a second tap, and one Tap idempotency key per attempt means Tap returns the same charge.
+   - Duplicate webhook: it is logged once in `payment_events` (unique charge and status), and `paid` is never undone.
+
+Setup: set the edge-function secrets, using the test key while developing.
+
+```bash
+npx supabase secrets set TAP_SECRET_KEY=sk_test_... SITE_URL=https://budget-tracker-nu-wheat.vercel.app --project-ref jronfxwqcukvxjdswjus
+```
+
+Test cards: MasterCard `5123450000000008`, expiry `01/39`, CVV `100` is approved. Expiry `05/22` is declined. For KNET, use `8888880000000001`, expiry `09/30`, PIN `1234`.
+
 ## Deploying the web app
 
 On Vercel, the project's **Root Directory** must be `apps/web`. Vercel installs the whole workspace from the root lockfile and builds Next.js from there.

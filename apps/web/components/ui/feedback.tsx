@@ -134,11 +134,15 @@ export function ColorDot({ color, className = "h-2.5 w-2.5" }: { color: string; 
   return <span className={cn("shrink-0 rounded-full", className)} style={{ backgroundColor: color }} aria-hidden />;
 }
 
-export function Badge({ tone, children }: { tone: "violet" | "zinc" | "emerald"; children: ReactNode }) {
-  const tones = {
+export type BadgeTone = "violet" | "zinc" | "emerald" | "amber" | "red";
+
+export function Badge({ tone, children }: { tone: BadgeTone; children: ReactNode }) {
+  const tones: Record<BadgeTone, string> = {
     violet: "bg-violet-100 text-violet-800",
     zinc: "bg-zinc-100 text-zinc-700",
     emerald: "bg-emerald-100 text-emerald-800",
+    amber: "bg-amber-100 text-amber-800",
+    red: "bg-red-100 text-red-700",
   };
   return <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", tones[tone])}>{children}</span>;
 }

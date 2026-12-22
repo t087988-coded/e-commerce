@@ -32,6 +32,7 @@ export default function RootLayout() {
             <Stack.Screen name="expense/[id]" options={{ title: "Pictures & videos", presentation: "modal" }} />
             <Stack.Screen name="account" options={{ title: "Account" }} />
             <Stack.Screen name="admin" options={{ title: "Admin · Users" }} />
+            <Stack.Screen name="consultations" options={{ title: "Money coach" }} />
           </Stack.Protected>
           <Stack.Protected guard={auth === "signedOut"}>
             <Stack.Screen name="sign-in" options={{ headerShown: false }} />

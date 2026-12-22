@@ -112,9 +112,19 @@ export default function DashboardScreen() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <Pressable accessibilityRole="button" accessibilityLabel="Account" hitSlop={10} onPress={() => router.push("/account")}>
-              <Ionicons name="person-circle-outline" size={28} color={colors.primaryText} />
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Book a money coach"
+                hitSlop={10}
+                onPress={() => router.push("/consultations")}
+              >
+                <Ionicons name="calendar-outline" size={25} color={colors.primaryText} />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Account" hitSlop={10} onPress={() => router.push("/account")}>
+                <Ionicons name="person-circle-outline" size={28} color={colors.primaryText} />
+              </Pressable>
+            </View>
           ),
         }}
       />

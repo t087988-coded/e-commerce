@@ -5,6 +5,7 @@ import { budgetStatus, filterExpenses, groupByDay, summarizeMonth } from "./sele
 import type { Expense, Income } from "./types";
 import { validateEntry, validateMediaFile } from "./validation";
 import { planUploads } from "../store/media";
+import { bookingState, canDeleteBooking, kuwaitDayKey, kuwaitTime, slotsForDay, type Booking } from "./bookings";
 
 const e = (id: string, date: string, amount: number, category: Expense["category"] = "food"): Expense => ({
   id,
@@ -85,4 +86,34 @@ test("media limits", () => {
   const plan = planUploads([file(10 * MB), file(10 * MB)], 35 * MB);
   assert.equal(plan.fitting.length, 1);
   assert.equal(plan.problems.length, 1);
+});
+
+test("booking slots follow Kuwait opening hours and skip busy times", () => {
+  // 2026-12-24 08:00 Kuwait = 05:00 UTC
+  const now = Date.UTC(2026, 11, 24, 5, 0);
+  const day = kuwaitDayKey(now);
+  assert.equal(day, "2026-12-24");
+  const busy = [{ startsAt: kuwaitTime(day, 11), endsAt: kuwaitTime(day, 12) }];
+  const slots = slotsForDay(day, 60, busy, now);
+  assert.equal(slots[0].label, "10:00 AM");
+  assert.equal(slots.at(-1)?.label, "7:00 PM"); // last 60-minute slot ends at 20:00
+  const at = (label: string) => slots.find((s) => s.label === label)?.available;
+  assert.equal(at("10:00 AM"), true);
+  assert.equal(at("10:30 AM"), false); // overlaps 11:00
+  assert.equal(at("11:30 AM"), false);
+  assert.equal(at("12:00 PM"), true);
+});
+
+test("booking state: holds expire, paid stays paid", () => {
+  const now = Date.UTC(2026, 11, 24, 5, 0);
+  const base: Booking = {
+    id: "b", userId: "u", serviceId: "checkup", startsAt: now + 86_400_000, endsAt: now + 88_200_000,
+    notes: null, amount: 10, currency: "KWD", paymentStatus: "pending", holdExpiresAt: now + 60_000,
+    failureReason: null, paidAt: null, createdAt: now,
+  };
+  assert.equal(bookingState(base, now), "pending");
+  assert.equal(bookingState({ ...base, holdExpiresAt: now - 1 }, now), "expired");
+  assert.equal(bookingState({ ...base, paymentStatus: "paid", holdExpiresAt: now - 1 }, now), "paid");
+  assert.equal(canDeleteBooking(base), false);
+  assert.equal(canDeleteBooking({ ...base, paymentStatus: "failed" }), true);
 });

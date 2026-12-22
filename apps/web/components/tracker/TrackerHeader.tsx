@@ -4,14 +4,17 @@ import { signOut, type Role } from "@budget/core";
 import { Button } from "@/components/ui/Button";
 import { RoleBadge } from "@/components/admin/AdminPanel";
 
+type View = "tracker" | "admin" | "consultations";
+
 type Props = {
   email: string | null;
   role: Role | null;
-  showingAdmin: boolean;
-  onToggleAdmin: () => void;
+  view: View;
+  onViewChange: (view: View) => void;
 };
 
-export default function TrackerHeader({ email, role, showingAdmin, onToggleAdmin }: Props) {
+export default function TrackerHeader({ email, role, view, onViewChange }: Props) {
+  const toggle = (target: View) => onViewChange(view === target ? "tracker" : target);
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
@@ -24,13 +27,16 @@ export default function TrackerHeader({ email, role, showingAdmin, onToggleAdmin
             {email}
           </span>
           {role && <RoleBadge role={role} />}
+          <Button variant="accent" size="sm" onClick={() => toggle("consultations")}>
+            {view === "consultations" ? "Back to my tracker" : "Book a money coach"}
+          </Button>
           {role === "admin" && (
             <button
               type="button"
-              onClick={onToggleAdmin}
+              onClick={() => toggle("admin")}
               className="whitespace-nowrap rounded-lg border border-violet-300 bg-violet-50 px-3 py-1 font-medium text-violet-800 hover:bg-violet-100"
             >
-              {showingAdmin ? "Back to my tracker" : "Admin panel"}
+              {view === "admin" ? "Back to my tracker" : "Admin panel"}
             </button>
           )}
           <Button size="sm" onClick={() => void signOut()} className="ml-auto sm:ml-0">
